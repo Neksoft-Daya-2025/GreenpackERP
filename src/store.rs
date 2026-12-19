@@ -26,7 +26,7 @@ pub async fn connect() -> Pool {
             pool.get()
                 .await
                 .expect("Database unavailable")
-                .query_one("SELECT version FROM migrations WHERE version=17", &[])
+                .query_one("SELECT version FROM migrations WHERE version=19", &[])
                 .await
                 .expect("Run database migrations");
         }
@@ -263,6 +263,12 @@ async fn migrate(pool: &Pool) -> Result<()> {
     }
     if tx.query_opt("SELECT FROM migrations WHERE version=17", &[]).await?.is_none() {
         tx.batch_execute(include_str!("../migrations/017.sql")).await?;
+    }
+    if tx.query_opt("SELECT FROM migrations WHERE version=18", &[]).await?.is_none() {
+        tx.batch_execute(include_str!("../migrations/018.sql")).await?;
+    }
+    if tx.query_opt("SELECT FROM migrations WHERE version=19", &[]).await?.is_none() {
+        tx.batch_execute(include_str!("../migrations/019.sql")).await?;
     }
     tx.commit().await?;
     Ok(())

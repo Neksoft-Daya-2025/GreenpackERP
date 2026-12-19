@@ -170,13 +170,14 @@ const crm = (() => {
       );
     if (tab === 4)
       body = table(
-        ["Complaint", "Customer", "Subject", "Status", "Messages", ""],
+        ["Complaint", "Customer", "Subject", "Source", "Follow-up", "Status", ""],
         tickets.map((t) => [
           "#" + t.id,
           cname(t.party),
           esc(t.subject),
+          esc(t.source || "Portal"),
+          esc(t.follow_up || "—"),
           t.status,
-          t.messages.length,
           act("Conversation", "reply", t.party, t.id),
         ]),
       );
@@ -199,7 +200,7 @@ const crm = (() => {
  <div class="biTabs">${["Customers", "Contracts", "Collections", "Payments", "Complaints", "History"].map((s, i) => button(s, "go(" + i + ")", tab === i ? "chosen" : "")).join("")}</div>`
      : "<h2>Collection requests</h2>"
  }
- ${body}</div>`;
+ ${tab === 4 && session.costings ? act("Record complaint", "intake", focus, 0, "primary") : ""}${body}</div>`;
   }
   function form(k, p, id) {
     const c = state(),
@@ -219,6 +220,17 @@ const crm = (() => {
     const email = field("email", "Portal email", "email", esc(a?.email || ""));
     const long = (label) =>
       `<label>${label}<textarea required name="body" rows="4" maxlength="2000"></textarea></label>`;
+    if (k === "intake") {
+      if (!c.clients.length) return show("Record complaint", "<p>Enable a customer account in CRM first.</p>");
+      const bales=(session.data.processing?.units || []).filter(u=>!u.batch);
+      return submit("Record customer complaint",
+        choose("party","Customer",c.clients.map(x=>opt(x.party,x.name,x.party===p)).join("")) +
+        choose("source","Received via",["Email","Phone","Written"].map(x=>opt(x,x)).join("")) +
+        field("subject","Subject") + field("reference","Contact / source reference") +
+        choose("unit","Related bale (optional)",opt(0,"Unknown") + bales.map(u=>opt(u.id,"BL-"+u.id+" · "+u.grade)).join("")) +
+        field("follow_up","Follow-up date","date",dateKey()) + long("Complaint details"),
+        "Record complaint", v=>({...v,party:+v.party,unit:+v.unit || null}));
+    }
     if (k === "enrol") {
       const eligible = books().parties.filter(
         (r) => r.type !== "Vendor" && !client(r.id),
@@ -404,12 +416,15 @@ const crm = (() => {
       if (t.status === "Closed") return show(esc(t.subject), thread);
       return submit(
         esc(t.subject),
-        thread +
+        `<p>Source · ${esc(t.source || "Portal")} · ${esc(t.reference || "")}</p>` +
+          (t.unit ? actionButton("View BL-"+t.unit, "unitDetail("+t.unit+")", "border") : "") +
+          thread +
           choose(
             "status",
             "Status",
             opt("Investigating", "Investigating") + opt("Resolved", "Resolved"),
           ) +
+          field("follow_up","Follow-up date","date",esc(t.follow_up || dateKey())) +
           long("Reply to customer"),
         "Send reply",
       );

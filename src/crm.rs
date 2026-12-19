@@ -152,6 +152,11 @@ async fn message(tx: &Transaction<'_>, p: i32, uid: Option<i32>, v: &Value) -> R
         &[&id, &status],
     )
     .await?;
+    if uid.is_some() && !fresh && v["follow_up"].as_str().is_some_and(|s| !s.is_empty()) {
+        let follow = field(v,"follow_up")?;
+        chrono::NaiveDate::parse_from_str(&follow,"%Y-%m-%d").map_err(|_| bad("Check follow-up date"))?;
+        tx.execute("UPDATE crm_cases SET follow_up=$2::text::date WHERE id=$1", &[&id,&follow]).await?;
+    }
     tx.execute(
         "INSERT INTO crm_messages(ticket,actor,body,status) VALUES($1,$2,$3,$4)",
         &[&id, &uid, &text(v, "body")?, &status],
@@ -288,6 +293,28 @@ pub async fn staff(tx: &Transaction<'_>, b: i32, uid: i32, role: &str, v: &Value
     }
     let account=tx.query_opt("SELECT details->>'name',enabled FROM crm_clients c JOIN parties p ON p.id=c.party WHERE c.branch=$1 AND c.party=$2 FOR UPDATE OF c",&[&b,&p]).await?.ok_or(denied())?;
     let msg = match action.as_str() {
+        "crm_intake" if money => {
+            let source = field(v,"source")?;
+            if !matches!(source.as_str(),"Email"|"Phone"|"Written") {
+                return Err(bad("Choose a complaint source"));
+            }
+            let reference = field(v,"reference")?;
+            let unit = if v["unit"].is_null() || v["unit"] == "" {
+                None
+            } else {
+                let id = number(&v["unit"])?;
+                if tx.query_opt("SELECT id FROM units WHERE branch=$1 AND id=$2 AND batch IS NULL", &[&b,&id]).await?.is_none() {
+                    return Err(bad("Choose a bale in this branch"));
+                }
+                Some(id)
+            };
+            let follow = field(v,"follow_up")?;
+            chrono::NaiveDate::parse_from_str(&follow,"%Y-%m-%d").map_err(|_| bad("Check follow-up date"))?;
+            let id:i32 = tx.query_one("INSERT INTO crm_cases(party,subject,source,reference,unit,follow_up) VALUES($1,$2,$3,$4,$5,$6::text::date) RETURNING id",
+                &[&p,&field(v,"subject")?,&source,&reference,&unit,&follow]).await?.get(0);
+            tx.execute("INSERT INTO crm_messages(ticket,actor,body,status) VALUES($1,$2,$3,'Open')", &[&id,&uid,&text(v,"body")?]).await?;
+            format!("Recorded {source} complaint #{id}")
+        }
         "crm_profile" if manager => {
             tx.execute(
                 "UPDATE crm_clients SET contact=$2,phone=$3 WHERE party=$1",

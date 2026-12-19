@@ -27,6 +27,8 @@ const pages = [
   "Automation",
   "Smart waste",
   "Costing & pricing",
+  "Connections",
+  "Order references",
 ];
 const icons = [
   "layout-dashboard",
@@ -47,6 +49,8 @@ const icons = [
   "route",
   "container",
   "receipt-text",
+  "route",
+  "clipboard-list",
 ];
 const materials = [
     "Paper & cardboard",
@@ -145,6 +149,25 @@ async function sync(input) {
   loads.reverse();
   events.reverse();
   render();
+  openBaleLink();
+}
+let baleLinkHandled = false;
+function openBaleLink() {
+  if (baleLinkHandled) return;
+  const params=new URLSearchParams(location.search);
+  if (!params.has("bale")) return;
+  baleLinkHandled=true;
+  const code=params.get("bale"), target=+params.get("branch");
+  if (target!==branch) {
+    notice("Select the branch shown on the bale label, then scan again.");
+    return;
+  }
+  if (!/^BL-\d+$/i.test(code)) { notice("Invalid bale label."); return; }
+  history.replaceState(null,"",location.pathname+"#inventory");
+  page=5;
+  stockReset();
+  render();
+  openScannedBale(code);
 }
 function go(i) {
   location.hash = pages[i].toLowerCase().replace(" ", "-");
@@ -171,7 +194,7 @@ function route() {
 function render() {
   if (!session) return;
   if (
-    (page === 17 ? !session.costings : page === 16
+    (page === 19 ? !session.order_refs : page === 17 ? !session.costings : page === 16
       ? !iot.allowed()
       : page === 15
         ? !session.canBook
@@ -189,10 +212,12 @@ function render() {
     page = 0;
   $("side").innerHTML =
     `<div class="brand"><svg viewBox="0 0 36 36" width="34"><path fill="#bcf078" d="M2 3h13a13 13 0 0 1 13 13H15A13 13 0 0 1 2 3Z"/><path fill="#76d69a" d="M34 18H21A13 13 0 0 0 8 31h13a13 13 0 0 0 13-13Z"/><path fill="#eefedb" d="M2 15q12 0 12 5L2 32Z"/></svg>Greenpack</div>
- <nav>${[0, 15, 16, 12, 13, 1, 2, 3, 4, 5, 6, 17, 11, 10, 7, 8, 9, 14].map((i) => ((i === 17 ? !session.costings : i === 16 ? !iot.allowed() : i === 15 ? !session.canBook : i === 13 ? !session.crm : i === 12 ? !reporting.allowed() : i === 11 ? !session.hr : i === 10 ? !session.environment : i >= 8 && !session.admin) || (i === 6 && !session.finance) ? "" : `${["WORKSPACE", "OPERATIONS", "", "", "", "", "MANAGEMENT", "", "ADMINISTRATION"][i] ? `<small>${["Workspace", "Operations", "", "", "", "", "Management", "", "Administration"][i]}</small>` : ""}<button onclick="go(${i})" class="${page === i ? "active" : ""}">${icon(icons[i])}${i === 11 ? "HR & payroll" : pages[i]}${i === 16 ? '<span id="iotCount" hidden></span>' : ""}</button>`)).join("")}</nav>
+ <nav>${[0, 15, 16, 12, 13, 1, 2, 3, 4, 5, 6, 17, 11, 10, 7, 8, 9, 14, 18, 19].map((i) => ((i === 19 ? !session.order_refs : i === 17 ? !session.costings : i === 16 ? !iot.allowed() : i === 15 ? !session.canBook : i === 13 ? !session.crm : i === 12 ? !reporting.allowed() : i === 11 ? !session.hr : i === 10 ? !session.environment : i >= 8 && !session.admin) || (i === 6 && !session.finance) ? "" : `${["WORKSPACE", "OPERATIONS", "", "", "", "", "MANAGEMENT", "", "ADMINISTRATION"][i] ? `<small>${["Workspace", "Operations", "", "", "", "", "Management", "", "Administration"][i]}</small>` : ""}<button onclick="go(${i})" class="${page === i ? "active" : ""}">${icon(icons[i])}${i === 11 ? "HR & payroll" : pages[i]}${i === 16 ? '<span id="iotCount" hidden></span>' : ""}</button>`)).join("")}</nav>
  <button class="account" onclick="account()"><b>${esc(session.name.slice(0, 2).toUpperCase())}</b><div>${esc(session.name)}<small>${session.active.role}</small></div>${icon("settings-2")}</button>`;
   $("top").innerHTML =
     `<button class="mobile" aria-label="Menu" onclick="document.body.classList.toggle('open')">${icon("menu")}</button><label class="switch">${icon("factory")}<select aria-label="Branch" onchange="changeBranch(+this.value)">${session.branches.map((b) => `<option value="${b.id}" ${branch === b.id ? "selected" : ""}>${esc(b.name)}${b.demo && !/demo/i.test(b.name) ? " · Demo" : ""}</option>`).join("")}</select></label><span class="sep">/</span>${pages[page]}<div class="grow"></div><button class="search" onclick="searchAll()">${icon("search")}<span>Search loads…</span><kbd>⌘ K</kbd></button><button aria-label="Activity log" onclick="go(7)">${icon("history")}</button>`;
+  if (page === 19) return orderRefsView();
+  if (page === 18) return connectionsView();
   if (page === 17) return costingView();
   if (page === 16) return iot.open();
   iot.count();
@@ -241,6 +266,75 @@ function render() {
   if (page === 0) startAttendance();
 }
 let attendanceTimer;
+function orderRefsView() {
+  const rows=session.order_refs || [];
+  const manager=["Administrator","Manager"].includes(session.active.role);
+  $("main").innerHTML=`<div class="heading"><div><h1>Order references</h1><p>Link Dynamics orders to Greenpack loads and dispatches. References are entered manually.</p></div>
+    ${manager ? '<button class="primary" onclick="addOrderRef()">Link order</button>' : ""}</div>
+    <section class="list"><div class="scroll"><table><thead><tr><th>Dynamics order</th><th>Line</th><th>Greenpack record</th><th>Local kg</th><th>External kg</th><th>Difference kg</th><th>Trace</th></tr></thead><tbody>
+    ${rows.map(r=>`<tr><td>${esc(r.order_no)}</td><td>${esc(r.order_line)}</td><td>${r.load_id ? "GP-"+r.load_id : "DS-"+r.shipment}</td><td>${r.local_kg ?? "—"}</td><td>${r.external_kg ?? "—"}</td><td>${r.external_kg != null && r.local_kg != null ? r.local_kg-r.external_kg : "—"}</td>
+    <td>${r.load_id ? actionButton("Load","detail("+r.load_id+")") : actionButton("Dispatch","shipmentDetail("+r.shipment+")")}</td></tr>`).join("") || '<tr><td colspan="7">No order references linked.</td></tr>'}</tbody></table></div></section>
+    <p>Differences show local weight minus the supplied external weight. Alert thresholds and authoritative sources require agreement with the business.</p>`;
+}
+function orderRecordOptions(direction) {
+  const records=direction==="Inbound" ? loads : (session.data.processing?.shipments || []);
+  return '<option value="">Select record</option>'+records.map(r=>opt(r.id,
+    direction==="Inbound" ? "GP-"+r.id+" · "+r.customer : "DS-"+r.id+" · "+r.buyer)).join("");
+}
+function addOrderRef() {
+  show("Link Dynamics order",
+    field("order_no","Dynamics order number") + '<label>Order line (optional)<input name="order_line" maxlength="120"></label>' +
+    '<label>Direction<select name="direction" onchange="this.form.elements.record.innerHTML=orderRecordOptions(this.value)"><option>Inbound</option><option>Outbound</option></select></label>' +
+    '<label>Greenpack record<select name="record" required>'+orderRecordOptions("Inbound")+'</select></label>' +
+    '<label>External weight in kg (optional)<input type="number" name="external_kg" min="1" step="1"></label>',
+    "Link order", v=>({...v,action:"order_ref",record:+v.record,external_kg:v.external_kg || null}));
+}
+let connectionsTimer;
+function paintConnections(c) {
+  const root = $("connectionStatus");
+  if (!root || !c) return;
+  const stamp = t => t ? new Date(t).toLocaleString("ro-RO",{timeZone:"Europe/Bucharest"}) : "No data received";
+  const fresh = t => t && Date.now()-new Date(t).getTime()<120000;
+  const deviceState = kind => {
+    const devices=(c.devices || []).filter(d=>d.kind===kind && d.enabled);
+    if (!devices.length) return "No enabled gateway";
+    if (devices.some(d=>fresh(d.last_reading))) return "Recent readings";
+    return devices.some(d=>d.last_reading) ? "No recent reading" : "Awaiting first reading";
+  };
+  const rows=[
+    ["Microsoft Dynamics 365 Business Central","Daily","Not connected","External connector not configured"],
+    ["Weighbridge software","Daily · gateway event feed",deviceState("Weighbridge"),stamp(c.local.weighbridge)],
+    ["Access-control system","Daily","Not connected","External connector not configured"],
+    ["Maintenance software","Daily","External connector not configured", "Local maintenance completion · "+(c.local.maintenance || "No record")],
+    ["GPS tracking","Near real-time · 10 s display refresh",deviceState("GPS"),stamp(c.local.gps)]
+  ];
+  root.innerHTML=`<div class="biGrid">${rows.map(([name,freq,status,last])=>`<section class="biCard"><h2>${esc(name)}</h2><strong>${esc(status)}</strong><p>${esc(freq)}</p><small>${esc(last)}</small></section>`).join("")}</div>
+  <section class="list"><h2>Device gateways</h2><div class="scroll"><table><thead><tr><th>Gateway</th><th>Type</th><th>Vehicle</th><th>State</th><th>Last reading</th></tr></thead>
+  <tbody>${(c.devices || []).map(d=>`<tr><td>${esc(d.name)}</td><td>${esc(d.kind)}</td><td>${esc(d.plate || "Branch scale")}</td><td>${d.enabled ? "Enabled" : "Disabled"}</td><td>${esc(stamp(d.last_reading))}</td></tr>`).join("") || '<tr><td colspan="5">No gateways paired. Open Fleet → Devices to configure a gateway.</td></tr>'}</tbody></table></div></section>
+  <p>Local attendance last check-in · ${esc(stamp(c.local.attendance))}. External access-control synchronization is unavailable.</p>
+  <small>Checked ${esc(stamp(c.checked))} · A recent reading indicates data received within 2 minutes.</small>`;
+}
+function connectionsView() {
+  $("main").innerHTML=`<div class="heading"><div><h1>Source connections</h1><p>Branch integration status and data freshness</p></div>
+  <button class="border" onclick="refreshConnections()">Refresh</button></div><div id="connectionStatus"></div>`;
+  paintConnections(session.connections);
+  clearInterval(connectionsTimer);
+  connectionsTimer=setInterval(()=>{
+    if (page!==18 || !$("connectionStatus")) {clearInterval(connectionsTimer);return;}
+    refreshConnections();
+  },10000);
+}
+async function refreshConnections() {
+  const scope=branch;
+  try {
+    const r=await fetch("/api?branch="+scope,{cache:"no-store"});
+    if (!r.ok) throw Error();
+    const s=await r.json();
+    if (page===18 && branch===scope) paintConnections(s.connections);
+  } catch {
+    if (page===18 && $("connectionStatus")) $("connectionStatus").innerHTML='<p role="status">Connection check failed. Retry with Refresh.</p>';
+  }
+}
 function paintAttendance(a) {
   const panel = $("attendanceLive");
   if (!panel || !a) return;

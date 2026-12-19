@@ -88,6 +88,26 @@ aside {
 aside::-webkit-scrollbar {
   display: none;
 }
+.baleQr {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 12px 0;
+}
+.baleQr svg {
+  width: 160px;
+  height: 160px;
+  shape-rendering: crispEdges;
+}
+@media print {
+  form > .baleQr {
+    display: flex !important;
+    break-inside: avoid;
+    color: black;
+    background: white;
+  }
+}
 .brand {
   font-size: 23px;
   letter-spacing: -1px;

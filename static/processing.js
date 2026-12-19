@@ -199,7 +199,8 @@ function inventoryHome() {
         "primary",
       )
     : "";
-  return `<div class="heading"><div><h1>Inventory & dispatch</h1><p>${esc(session.active.name)} · Track recovered materials from sorting to delivery.</p></div><div class="controls">${buttons}</div></div>
+ return `<div class="heading"><div><h1>Inventory & dispatch</h1><p>${esc(session.active.name)} · Track recovered materials from sorting to delivery.</p></div><div class="controls">${buttons}</div></div>
+ <section class="list"><form class="tools" onsubmit="scanBale(event)"><label>Scan or enter bale ID<input name="code" required placeholder="BL-123 or scan QR" autocomplete="off"></label><button class="primary">Find bale</button></form></section>
  <div class="fleetnav">${stockTabs.map((t, i) => actionButton(t, "openInventory(" + i + ")", i === stockTab ? "on" : "")).join("")}</div>
  ${
    stockTab === 4
@@ -548,6 +549,7 @@ function unitDetail(id) {
   show(
     unitCode(u) + " · " + (u.batch ? "Loose material" : "Bale"),
     printDoc(u.batch ? "lot label" : "bale label") +
+      (!u.batch ? baleQr(u.id) : "") +
       pairs([
         ["Material", materials[u.material]],
         ["Grade", u.grade],
@@ -570,6 +572,37 @@ function unitDetail(id) {
    )
    .join("")}</div>`,
   );
+}
+
+function baleQr(id) {
+  const url=new URL("/",location.origin);
+  url.searchParams.set("bale","BL-"+id);
+  url.searchParams.set("branch",branch);
+  url.hash="inventory";
+  const qr=qrcode(0,"M");
+  qr.addData(url.toString());
+  qr.make();
+  return `<div class="baleQr"><strong>BL-${id}</strong>${qr.createSvgTag(3,12)}<small>Scan to open bale traceability</small></div>`;
+}
+function scanBale(event) {
+  event.preventDefault();
+  openScannedBale(event.target.elements.code.value);
+}
+function openScannedBale(raw) {
+  let code=raw.trim();
+  try {
+    const url=new URL(code);
+    if (!["http:","https:"].includes(url.protocol)) throw Error();
+    if (+url.searchParams.get("branch")!==branch) {
+      notice("Select the branch shown on the bale label.");
+      return;
+    }
+    code=url.searchParams.get("bale") || "";
+  } catch {}
+  const match=/^BL-(\d+)$/i.exec(code);
+  const unit=match && lot(+match[1]);
+  if (!unit || unit.batch) { notice("Bale not found in this branch."); return; }
+  unitDetail(unit.id);
 }
 function batchDetail(id) {
   const b = batch(id),

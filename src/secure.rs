@@ -40,7 +40,7 @@ pub fn setup(v: &Value) -> Result<()> {
 pub async fn ready(State(pool): State<Pool>) -> Response {
     let probe = async {
         let db = pool.get().await?;
-        let ok:bool=db.query_one("SELECT EXISTS(SELECT FROM migrations WHERE version=17) AND NOT EXISTS(SELECT FROM pg_roles WHERE rolname=current_user AND (rolsuper OR rolcreatedb OR rolcreaterole))",&[]).await?.get(0);
+        let ok:bool=db.query_one("SELECT EXISTS(SELECT FROM migrations WHERE version=19) AND NOT EXISTS(SELECT FROM pg_roles WHERE rolname=current_user AND (rolsuper OR rolcreatedb OR rolcreaterole))",&[]).await?.get(0);
         Ok::<_, Error>(ok)
     };
     if matches!(
