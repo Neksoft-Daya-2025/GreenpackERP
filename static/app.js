@@ -1,0 +1,892 @@
+const $ = (id) => document.getElementById(id),
+  modal = $("modal");
+const icon = (n) =>
+  `<svg class="icon" aria-hidden="true"><use href="/icons.svg#${n}"/></svg>`;
+const esc = (s) =>
+  String(s)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+const pages = [
+  "Overview",
+  "Bookings",
+  "Fleet",
+  "Weighbridge",
+  "Sorting",
+  "Inventory",
+  "Finance",
+  "Activity log",
+  "Branches",
+  "Users",
+  "Compliance",
+  "HR",
+  "Reports",
+  "CRM",
+  "System",
+  "Automation",
+  "Smart waste",
+];
+const icons = [
+  "layout-dashboard",
+  "calendar-days",
+  "truck",
+  "scale",
+  "recycle",
+  "warehouse",
+  "receipt-text",
+  "history",
+  "factory",
+  "users",
+  "clipboard-list",
+  "users",
+  "chart-no-axes-combined",
+  "users",
+  "settings-2",
+  "route",
+  "container",
+];
+const materials = [
+    "Paper & cardboard",
+    "Plastic",
+    "Organic",
+    "Metal",
+    "Residue",
+  ],
+  colors = ["#12795c", "#89d9ac", "#d5ed72", "#ffbe70", "#a9b7c6"];
+const actions = [
+  "Start pickup",
+  "Record arrival",
+  "Save gross weight",
+  "Save tare weight",
+  "Complete sorting",
+  "Dispatch load",
+  "Record payment",
+];
+let loads = [],
+  fleet = [],
+  events = [],
+  steps = [],
+  session,
+  branch,
+  page = 0,
+  days = 7,
+  query = "",
+  filter = -1,
+  timer;
+const dateKey = (d = new Date()) =>
+  [
+    d.getFullYear(),
+    String(d.getMonth() + 1).padStart(2, "0"),
+    String(d.getDate()).padStart(2, "0"),
+  ].join("-");
+function ago(n) {
+  let d = new Date();
+  d.setDate(d.getDate() - n);
+  return dateKey(d);
+}
+const fmt = (s, opt = { day: "numeric", month: "short" }) =>
+  new Date(s).toLocaleDateString("en-GB", opt);
+const stamp = (s) => fmt(s) + " · " + s.slice(11, 16);
+const sum = (arr, f) => arr.reduce((a, b) => a + f(b), 0),
+  net = (l) => (l.tare ? l.gross - l.tare : 0),
+  recovered = (l) => (l.stage >= 5 ? net(l) - l.weights[4] : 0);
+const tonnes = (n) =>
+  (n / 1000).toLocaleString("ro-RO", {
+    maximumFractionDigits: 2,
+  });
+const fee = (l) => Math.round((net(l) * l.rate) / 10) / 100,
+  money = (v) =>
+    session.currency +
+    " " +
+    v.toLocaleString("ro-RO", {
+      maximumFractionDigits: 2,
+    });
+const assigned = (t) => loads.find((l) => l.plate === t.plate && l.stage < 4);
+const badge = (l) => `<span class="badge s${l.stage}">${steps[l.stage]}</span>`;
+function notice(msg) {
+  $("toast").textContent = msg;
+  clearTimeout(timer);
+  timer = setTimeout(() => ($("toast").textContent = ""), 3000);
+}
+async function sync(input) {
+  const r = await fetch(
+    "/api" + (branch ? "?branch=" + branch : ""),
+    input
+      ? {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(input),
+        }
+      : {},
+  );
+  if (r.status === 401) {
+    loginScreen(await r.text());
+    if (input) throw Error("Session expired. Sign in again.");
+    return;
+  }
+  if (!r.ok) throw Error(await r.text());
+  const state = await r.json();
+  steps = state.steps;
+  indexStock(state.data);
+  if (session?.active.id !== state.active.id) {
+    resetEnvironment();
+    resetHR();
+    reporting.reset();
+    crm.reset();
+  }
+  session = state;
+  branch = state.active.id;
+  document.body.classList.remove("locked");
+  if (input?.action === "branch") return sync();
+  ({ loads, fleet, events } = state.data);
+  loads.reverse();
+  events.reverse();
+  render();
+}
+function go(i) {
+  location.hash = pages[i].toLowerCase().replace(" ", "-");
+  document.body.classList.remove("open");
+  modal.close();
+}
+function route() {
+  const leavingSensors = page === 16;
+  if (location.hash === "#billing") location.hash = "finance";
+  if (page === 5) stockReset();
+  page = Math.max(
+    0,
+    pages.findIndex(
+      (p) => p.toLowerCase().replace(" ", "-") === location.hash.slice(1),
+    ),
+  );
+  query = "";
+  filter = -1;
+  if (leavingSensors && session && page !== 16)
+    sync().catch((e) => notice(e.message));
+  else render();
+  window.scrollTo(0, 0);
+}
+function render() {
+  if (!session) return;
+  if (
+    (page === 16
+      ? !iot.allowed()
+      : page === 15
+        ? !session.canBook
+        : page === 13
+          ? !session.crm
+          : page === 12
+            ? !reporting.allowed()
+            : page === 11
+              ? !session.hr
+              : page === 10
+                ? !session.environment
+                : page >= 8 && !session.admin) ||
+    (page === 6 && !session.finance)
+  )
+    page = 0;
+  $("side").innerHTML =
+    `<div class="brand"><svg viewBox="0 0 36 36" width="34"><path fill="#bcf078" d="M2 3h13a13 13 0 0 1 13 13H15A13 13 0 0 1 2 3Z"/><path fill="#76d69a" d="M34 18H21A13 13 0 0 0 8 31h13a13 13 0 0 0 13-13Z"/><path fill="#eefedb" d="M2 15q12 0 12 5L2 32Z"/></svg>Greenpack</div>
+ <nav>${[0, 15, 16, 12, 13, 1, 2, 3, 4, 5, 6, 11, 10, 7, 8, 9, 14].map((i) => ((i === 16 ? !iot.allowed() : i === 15 ? !session.canBook : i === 13 ? !session.crm : i === 12 ? !reporting.allowed() : i === 11 ? !session.hr : i === 10 ? !session.environment : i >= 8 && !session.admin) || (i === 6 && !session.finance) ? "" : `${["WORKSPACE", "OPERATIONS", "", "", "", "", "MANAGEMENT", "", "ADMINISTRATION"][i] ? `<small>${["Workspace", "Operations", "", "", "", "", "Management", "", "Administration"][i]}</small>` : ""}<button onclick="go(${i})" class="${page === i ? "active" : ""}">${icon(icons[i])}${i === 11 ? "HR & payroll" : pages[i]}${i === 16 ? '<span id="iotCount" hidden></span>' : ""}</button>`)).join("")}</nav>
+ <button class="account" onclick="account()"><b>${esc(session.name.slice(0, 2).toUpperCase())}</b><div>${esc(session.name)}<small>${session.active.role}</small></div>${icon("settings-2")}</button>`;
+  $("top").innerHTML =
+    `<button class="mobile" aria-label="Menu" onclick="document.body.classList.toggle('open')">${icon("menu")}</button><label class="switch">${icon("factory")}<select aria-label="Branch" onchange="changeBranch(+this.value)">${session.branches.map((b) => `<option value="${b.id}" ${branch === b.id ? "selected" : ""}>${esc(b.name)}${b.demo && !/demo/i.test(b.name) ? " · Demo" : ""}</option>`).join("")}</select></label><span class="sep">/</span>${pages[page]}<div class="grow"></div><button class="search" onclick="searchAll()">${icon("search")}<span>Search loads…</span><kbd>⌘ K</kbd></button><button aria-label="Activity log" onclick="go(7)">${icon("history")}</button>`;
+  if (page === 16) return iot.open();
+  iot.count();
+  if (page === 15) return automation.open();
+  if (page === 14) return systemView();
+  if (page === 13) return crm.render();
+  if (page === 12) return reporting.open();
+  if (page === 11) {
+    $("main").innerHTML = hrHome();
+    return;
+  }
+  if (page === 10) {
+    $("main").innerHTML = envHome();
+    return;
+  }
+  if (page === 6 && session.books) {
+    $("main").innerHTML = financeHome();
+    return;
+  }
+  if (page === 4 || page === 5) {
+    $("main").innerHTML = page === 4 ? sortQueue() : inventoryHome();
+    return;
+  }
+  if (page === 2) {
+    $("main").innerHTML = fleetHome();
+    if (fleetTab === 2) gpsDraw();
+    return;
+  }
+  if (page >= 8) {
+    $("main").innerHTML = adminPage();
+    return;
+  }
+  const title = [
+    "Operations overview",
+    "Bookings",
+    "Fleet management",
+    "Weighbridge",
+    "Sorting",
+    "Inventory & dispatch",
+    "Billing",
+    "Activity log",
+  ][page];
+  $("main").innerHTML =
+    `<div class="heading"><div><h1>${title}</h1><p>${["Monitor waste movement, recovery and fleet activity.", "Schedule pickups and track loads through every stage.", "Register vehicles and check current assignments.", "Record gross and tare readings in kilograms.", "Allocate each net load by material and residue.", "Review on-hand stock and record outbound loads.", "Track collection fees for dispatched loads.", "Review recorded changes across operations."][page]}</p></div><div class="controls">${!page ? `<label class="period">${icon("calendar-days")}<select aria-label="Reporting period" onchange="days=+this.value;render()">${[7, 14, 30].map((n) => `<option value="${n}" ${days === n ? "selected" : ""}>Last ${n} days</option>`).join("")}</select>${icon("chevron-down")}</label>` : ""}${page < 3 && !session.canBook ? "" : page < 3 ? `<button class="primary" onclick="${page === 2 ? "vehicle()" : "book()"}">${icon("plus")}${page === 2 ? "Add vehicle" : "New booking"}</button>` : `<button class="border" onclick="download()">${icon("download")} Export CSV</button>`}</div></div>
+ ${page === 0 ? dashboard() : page === 7 ? activity() : work()}`;
+}
+function dashboard() {
+  const series = Array.from({ length: days * 2 }, (_, i) => {
+    const key = ago(days * 2 - 1 - i),
+      a = loads.filter((l) => l.received.startsWith(key)),
+      b = loads.filter((l) => l.time.startsWith(key));
+    return {
+      key,
+      bookings: b.length,
+      inbound: sum(a, net),
+      out: sum(a, recovered),
+      sorted: sum(
+        a.filter((l) => l.stage >= 5),
+        net,
+      ),
+    };
+  });
+  const current = series.slice(days),
+    prev = series.slice(0, days);
+  function value(a, k) {
+    return k === "rate"
+      ? (sum(a, (d) => d.out) * 100) / (sum(a, (d) => d.sorted) || 1)
+      : sum(a, (d) => d[k]);
+  }
+  const cards = ["bookings", "inbound", "out", "rate"]
+    .map((k, i) => {
+      const v = value(current, k),
+        old = value(prev, k),
+        delta = old ? ((v - old) * 100) / old : 0;
+      const points = current.map((d) => value([d], k)),
+        min = Math.min(...points),
+        range = Math.max(...points) - min || 1;
+      const line = points
+        .map((v, j) =>
+          [(j * 88) / (days - 1), 29 - (24 * (v - min)) / range].join(","),
+        )
+        .join(" ");
+      return `<section class="metric m${i}"><div><i>${icon(["calendar-days", "scale", "recycle", "leaf"][i])}</i>${["Total bookings", "Waste received", "Material recovered", "Recovery rate"][i]}</div><strong>${i === 0 ? v : i === 3 ? v.toFixed(1) + "%" : tonnes(v) + " <em>t</em>"}</strong>
+ <svg class="spark" viewBox="0 0 88 34"><defs><linearGradient id="g${i}" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".24"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs><polygon points="0,34 ${line} 88,34" fill="url(#g${i})"/><polyline points="${line}" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+ <small>${old ? `<b class="${delta < 0 ? "down" : ""}">${icon(delta < 0 ? "arrow-down-right" : "arrow-up-right")}${Math.abs(delta).toFixed(1)}%</b> vs prior ${days} days` : "No prior comparison"}</small></section>`;
+    })
+    .join("");
+  const max = Math.max(
+    20000,
+    Math.ceil(Math.max(...current.map((d) => d.inbound)) / 20000) * 20000,
+  );
+  const w = 100 / days;
+  const bars = current
+    .map(
+      (d, i) =>
+        `<div title="${fmt(d.key)} · Received ${tonnes(d.inbound)} t · Recovered ${tonnes(d.out)} t" class="pair" style="width:${w}%"><i style="height:${(100 * d.inbound) / max}%"></i><i style="height:${(100 * d.out) / max}%"></i><small>${i % Math.ceil(days / 7) ? "" : fmt(d.key)}</small></div>`,
+    )
+    .join("");
+  const sorted = loads.filter(
+      (l) =>
+        l.stage >= 5 &&
+        l.received >= current[0].key &&
+        l.received.slice(0, 10) <= ago(0),
+    ),
+    total = sum(sorted, (l) => net(l) - batch(l.id).loss);
+  let cursor = 0;
+  const ring = materials
+    .map((m, i) => {
+      const share =
+          (sum(sorted, (l) => l.weights[i] - (i === 4 ? batch(l.id).loss : 0)) *
+            100) /
+          (total || 1),
+        start = cursor;
+      cursor += share;
+      return `<circle cx="55" cy="55" r="45" pathLength="100" stroke="${colors[i]}" stroke-dasharray="${Math.max(0, share - 0.55)} 100" stroke-dashoffset="-${start}"/>`;
+    })
+    .join("");
+  return `<div class="metrics">${cards}</div><div class="charts"><section><h2>Waste flow <span class="unit">Tonnes</span></h2><div class="legend"><span>Received</span><span>Recovered</span></div><div class="plot">${[0, 1, 2, 3, 4].map((i) => `<div class="grid" style="bottom:${25 * i}%"><small>${(max * i) / 4000}</small></div>`).join("")}${bars}</div></section>
+ <section><h2>Material breakdown</h2><p>By sorted weight</p><div class="mix"><div class="donut"><svg viewBox="0 0 110 110" fill="none" stroke-width="14" transform="rotate(-90)"><circle cx="55" cy="55" r="45" stroke="#eef2ef"/>${ring}</svg><div><strong>${tonnes(total)}</strong><small>Tonnes</small></div></div><div class="key">${materials.map((m, i) => `<div style="--dot:${colors[i]}">${m}<b>${((sum(sorted, (l) => l.weights[i] - (i === 4 ? batch(l.id).loss : 0)) * 100) / (total || 1)).toFixed(1)}%</b></div>`).join("")}</div></div></section></div>
+ <section class="list"><h2>Recent bookings<button onclick="go(1)">View all ${icon("arrow-right")}</button></h2>${table(loads.slice(0, 5))}</section>`;
+}
+const stages = () =>
+  [[], [0, 1, 2, 3, 4, 5, 6, 7], [], [2, 3], [4], [5, 6, 7], [6, 7], []][page];
+const selected = () =>
+  loads.filter(
+    (l) =>
+      stages().includes(l.stage) &&
+      (filter < 0 || filter === l.stage) &&
+      matches(l, query),
+  );
+const matches = (l, q) =>
+  `GP-${l.id} ${l.plate} ${l.customer} ${l.site}`
+    .toLowerCase()
+    .includes(q.toLowerCase().trim());
+function table(rows) {
+  return `<div class="scroll"><table><thead><tr>${["Load ID", "Customer", "Vehicle", "Pickup", "Net weight", page === 6 ? "Fee" : "Status", ""].map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.map((l) => `<tr onclick="detail(${l.id})"><td><button>GP-${l.id}</button></td><td>${esc(l.customer)}</td><td>${l.plate}</td><td>${stamp(l.time)}</td><td>${net(l) ? net(l).toLocaleString("ro-RO") + " kg" : "—"}</td><td>${page === 6 ? money(fee(l)) + " " : ""}${badge(l)}</td><td>${icon("chevron-right")}</td></tr>`).join("")}</tbody></table>${rows.length ? "" : '<p class="empty">No matching loads</p>'}</div>`;
+}
+function work() {
+  let summary =
+    page === 6
+      ? ["Unsettled loads", "Paid loads"].map((m, i) => [
+          m,
+          money(
+            sum(
+              loads.filter((l) => l.stage === 6 + i),
+              fee,
+            ),
+          ),
+        ])
+      : [];
+  return `${summary.length ? `<section class="summary">${summary.map(([k, v]) => `<div>${k}<strong>${v}</strong></div>`).join("")}</section>` : ""}<section class="list"><div class="tools"><input placeholder="Find load, customer or vehicle" aria-label="Search" value="${esc(query)}" oninput="query=this.value;refresh()"><select aria-label="Status" onchange="filter=+this.value;refresh()"><option value="-1">All statuses</option>${stages()
+    .map(
+      (i) =>
+        `<option value="${i}" ${filter === i ? "selected" : ""}>${steps[i]}</option>`,
+    )
+    .join(
+      "",
+    )}</select><button onclick="download()">${icon("download")} CSV</button></div><div id="rows">${table(selected())}</div></section>`;
+}
+function refresh() {
+  $("rows").innerHTML = table(selected());
+}
+function activity() {
+  return `<section class="list">${events.map((e) => `<div class="event">${icon("history")} ${esc(e.description)} <small>${esc(e.actor)} · ${stamp(e.time)}</small></div>`).join("") || '<p class="empty">No activity yet</p>'}</section>`;
+}
+function show(title, body, submit, handler) {
+  modal.innerHTML = `<form><h2>${title}<button type="button" aria-label="Close" onclick="modal.close()">${icon("x")}</button></h2>${body}<p id="err"></p>${submit ? `<button class="primary">${submit} ${icon("arrow-right")}</button>` : ""}</form>`;
+  modal.querySelector("form").onsubmit = async (e) => {
+    e.preventDefault();
+    if (!handler || !e.target.querySelector(".primary")) return;
+    const form = e.target,
+      body = Object.fromEntries(new FormData(form));
+    for (const input of form.querySelectorAll("input[type=number]"))
+      body[input.name] = input.valueAsNumber;
+    const btn = form.querySelector(".primary");
+    btn.disabled = true;
+    try {
+      await sync(handler(body));
+      modal.close();
+      notice("Saved successfully");
+    } catch (err) {
+      $("err").textContent = err.message;
+    } finally {
+      btn.disabled = false;
+    }
+  };
+  if (!modal.open) modal.showModal();
+}
+const field = (key, label, type = "text", value = "", min = 1) =>
+  `<label>${label}<input required name="${key}" type="${type}" value="${value}" ${type === "number" ? `min="${min}" max="1000000" step="1"` : 'maxlength="120"'}></label>`;
+function vehicle() {
+  const existing = transport().drivers.filter(
+    (d) => d.active && !fleet.some((t) => t.driver_id === d.id),
+  );
+  show(
+    "Add vehicle",
+    field("plate", "Registration number") +
+      choose(
+        "driver_id",
+        "Driver",
+        opt("", "Register a new driver") +
+          existing
+            .map((d) => opt(d.id, d.name + " · " + (d.licence || "Incomplete")))
+            .join(""),
+      ) +
+      '<div id="newDriver"></div>' +
+      field("capacity", "Payload capacity (kg)", "number"),
+    "Add vehicle",
+    (v) => ({ ...v, driver_id: +v.driver_id || null, action: "vehicle" }),
+  );
+  const select = modal.querySelector("[name=driver_id]");
+  select.onchange = () =>
+    ($("newDriver").innerHTML = select.value
+      ? ""
+      : field("driver", "Driver name") +
+        "<p>Complete the phone and licence in Drivers after registration.</p>");
+  select.onchange();
+}
+function book() {
+  const free = fleet.filter((t) => !assigned(t) && !unavailable(t));
+  if (!free.length)
+    return show(
+      "New booking",
+      '<p>No vehicles available. Add a vehicle or finish weighing an assigned load.</p><button type="button" class="primary" onclick="vehicle()">Add vehicle</button>',
+    );
+  const d = new Date();
+  show(
+    "New booking",
+    field("customer", "Customer") +
+      field("site", "Pickup address") +
+      field(
+        "time",
+        "Pickup date and time",
+        "datetime-local",
+        dateKey() + "T" + d.toTimeString().slice(0, 5),
+      ) +
+      `<label>Vehicle & driver<select name="plate">${free.map((t) => `<option value="${t.plate}">${t.plate} · ${esc(t.driver)} · ${tonnes(t.capacity)} t</option>`).join("")}</select></label>` +
+      field(
+        "rate",
+        "Collection fee (" + session.currency + " per tonne)",
+        "number",
+        1250,
+      ),
+    "Create booking",
+    (b) => ({ ...b, action: "book" }),
+  );
+}
+function detail(id) {
+  const l = loads.find((x) => x.id === id),
+    s = l.stage,
+    t = fleet.find((t) => t.plate === l.plate);
+  if (s === 4 && session.advance[s]) return sortForm(l);
+  const rows = [
+    ["Customer", l.customer],
+    ["Pickup", l.site],
+    ["Scheduled", l.time.replace("T", " ")],
+    ["Vehicle", l.plate],
+    ["Driver", l.driver_name || t.driver],
+    ...(session.finance ? [["Rate", money(l.rate) + "/t"]] : []),
+  ];
+  if (s >= 3)
+    rows.push(
+      ["Gross", l.gross + " kg"],
+      ["Gross source", l.gross_source || "Legacy entry"],
+    );
+  if (s >= 4)
+    rows.push(
+      ["Weighed", l.received.replace("T", " ")],
+      ["Tare", l.tare + " kg"],
+      ["Tare source", l.tare_source || "Legacy entry"],
+      ["Net", net(l) + " kg"],
+      ...(session.finance ? [["Collection fee", money(fee(l))]] : []),
+    );
+  if (s >= 5) {
+    const loss = batch(id).loss;
+    materials.forEach((m, i) =>
+      rows.push([m, kg(l.weights[i] - (i === 4 ? loss : 0))]),
+    );
+    rows.push(["Process loss", kg(loss)]);
+  }
+  if (s >= 6) rows.push(["Destination", l.destination]);
+  if (s === 7 && session.books) rows.push(["Payment reference", l.reference]);
+  show(
+    `GP-${id} ${badge(l)}`,
+    (session.environment ? envLink(id) : "") +
+      `<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>${net(l) > t.capacity ? '<p class="warn">Net weight exceeds vehicle capacity</p>' : ""}` +
+      (!session.advance[s] && s !== 7
+        ? "<p>Your role has read-only access at this stage.</p>"
+        : [
+            "<p>Release the assigned vehicle for pickup.</p>",
+            "<p>Confirm the vehicle has arrived at the weighbridge.</p>",
+            scaleInput("gross", "Loaded vehicle weight (kg)"),
+            scaleInput("tare", "Empty vehicle weight (kg)"),
+            "",
+            actionButton("Open inventory", "openInventory()"),
+            session.books ? collectionAction(id) : "",
+            "<p>Payment recorded. This load is complete.</p>",
+          ][s]),
+    session.advance[s] && s !== 5 && s !== 6 ? actions[s] : null,
+    (b) => ({
+      ...b,
+      id,
+      stage: s,
+      action: "advance",
+      reading: +b.reading || null,
+    }),
+  );
+  if (s === 7 && session.books?.docs.some((d) => d.load_id === id))
+    modal
+      .querySelector("dl")
+      .insertAdjacentHTML("afterend", collectionAction(id));
+  if (s >= 5)
+    modal
+      .querySelector("dl")
+      .insertAdjacentHTML(
+        "afterend",
+        actionButton("Trace batch BT-" + id, "batchDetail(" + id + ")"),
+      );
+  if (s === 2 || s === 3) refreshScale();
+  if (s >= 4) {
+    const print = document.createElement("button");
+    print.type = "button";
+    print.className = "ticket";
+    print.innerHTML = icon("printer") + " Print weighbridge ticket";
+    print.onclick = () => window.print();
+    modal.querySelector("dl").after(print);
+  }
+}
+function searchAll() {
+  show(
+    "Search loads",
+    '<input id="q" placeholder="Load ID, vehicle, customer or site"><div id="results"></div>',
+  );
+  $("q").oninput = () =>
+    ($("results").innerHTML =
+      loads
+        .filter((l) => matches(l, $("q").value))
+        .slice(0, 10)
+        .map(
+          (l) =>
+            `<button type="button" onclick="detail(${l.id})">GP-${l.id} · ${esc(l.customer)} ${badge(l)}</button>`,
+        )
+        .join("") || "<p>No results</p>");
+  $("q").oninput();
+  $("q").focus();
+}
+function download() {
+  const rows =
+    page === 7
+      ? [
+          ["Time", "Actor", "Activity"],
+          ...events.map((e) => [e.time, e.actor, e.description]),
+        ]
+      : [
+          [
+            "ID",
+            "Customer",
+            "Site",
+            "Vehicle",
+            "Pickup",
+            "Stage",
+            "Gross kg",
+            "Tare kg",
+            "Net kg",
+            ...materials,
+            "Process loss (kg)",
+            "Destination",
+            "Fee " + session.currency,
+            "Payment reference",
+          ],
+          ...selected().map((l) => [
+            "GP-" + l.id,
+            l.customer,
+            l.site,
+            l.plate,
+            l.time,
+            steps[l.stage],
+            l.gross,
+            l.tare,
+            net(l),
+            ...l.weights.map(
+              (w, i) => w - (i === 4 ? batch(l.id)?.loss || 0 : 0),
+            ),
+            batch(l.id)?.loss || 0,
+            l.destination,
+            session.finance ? fee(l) : "",
+            session.books ? l.reference : "",
+          ]),
+        ];
+  saveCSV(rows, pages[page]);
+}
+function saveCSV(rows, title) {
+  const csv = rows
+    .map((row) =>
+      row
+        .map(
+          (v) =>
+            '"' +
+            (typeof v === "string" && /^[\s]*[=+@\-]/.test(v) ? "'" : "") +
+            String(v).replaceAll('"', '""') +
+            '"',
+        )
+        .join(","),
+    )
+    .join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(
+    new Blob(["\ufeff" + csv], { type: "text/csv" }),
+  );
+  a.download = "Greenpack-" + title + ".csv";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+window.onhashchange = route;
+window.onkeydown = (e) => {
+  if (session && (e.metaKey || e.ctrlKey) && e.key === "k" && !modal.open) {
+    e.preventDefault();
+    searchAll();
+  }
+};
+sync()
+  .then(route)
+  .catch((e) => ($("main").textContent = e.message));
+
+document.addEventListener("click", (e) => {
+  if (!e.target.closest("aside,.mobile"))
+    document.body.classList.remove("open");
+});
+async function auth(body) {
+  const r = await fetch("/auth", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!r.ok) throw Error(await r.text());
+}
+function loginScreen(mode) {
+  financeReset();
+  stockReset();
+  const protectedSetup = mode === "secure-setup";
+  const setup = protectedSetup || mode === "setup";
+  street = false;
+  fleetTab = 0;
+  focusPlate = "";
+  reporting.reset();
+  session = null;
+  branch = null;
+  loads = [];
+  fleet = [];
+  events = [];
+  modal.close();
+  modal.innerHTML = "";
+  document.body.className = "locked";
+  $("side").innerHTML = $("top").innerHTML = "";
+  $("main").innerHTML =
+    `<article class="auth"><div class="welcome"><div class="brand">${icon("recycle")} Greenpack</div><div><small>WASTE MANAGEMENT ERP</small><h1>From pickup<br>to recovery.</h1><p>Manage your fleet, weighbridge and material flow across every facility.</p></div><div class="path">${["truck", "scale", "recycle", "warehouse"].map((n) => `<i>${icon(n)}</i>`).join("<hr>")}</div></div><form id="signin"><h1>${setup ? "Create administrator" : "Welcome back"}</h1><p>${setup ? "Set up the first account on this Mac. You’ll manage all branches and user access." : "Sign in to your Greenpack workspace."}</p>${protectedSetup ? '<label>One-time setup code<input type="password" name="code" required autocomplete="off" maxlength="64"></label><p>Open ~/.greenpack/secrets/setup-code on this Mac.</p>' : ""}${setup ? field("name", "Full name") : ""}${field("email", "Email address", "email")}<label>Password<input type="password" name="password" required minlength="12" maxlength="120" autocomplete="${setup ? "new-password" : "current-password"}" placeholder="${setup ? "At least 12 characters" : "Enter password"}"></label>${setup ? field("confirm", "Confirm password", "password") : ""}<p id="err"></p><button class="primary">${setup ? "Create administrator" : "Sign in"} ${icon("arrow-right")}</button></form></article>`;
+  $("signin").onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = e.target.querySelector("button");
+    btn.disabled = true;
+    try {
+      const body = Object.fromEntries(new FormData(e.target));
+      if (setup && body.password !== body.confirm)
+        throw Error("Passwords do not match");
+      delete body.confirm;
+      await auth({ ...body, action: setup ? "setup" : mode });
+      tabs.postMessage("login");
+      await sync();
+      route();
+    } catch (err) {
+      $("err").textContent = err.message;
+    } finally {
+      btn.disabled = false;
+    }
+  };
+}
+async function changeBranch(id) {
+  financeReset();
+  stockReset();
+  focusPlate = "";
+  street = false;
+  gpsDevice = 0;
+  modal.close();
+  query = "";
+  filter = -1;
+  $("main").textContent = "Loading branch…";
+  $("top").innerHTML = "";
+  $("side").innerHTML = "";
+  const previous = branch;
+  branch = id;
+  try {
+    await sync();
+  } catch (e) {
+    branch = previous;
+    render();
+    notice(e.message);
+  }
+}
+function account() {
+  show(
+    "My account",
+    `<p>${esc(session.name)} · ${session.active.role}</p><p>${esc(session.active.name)} · ${esc(session.active.location)}</p><div class="tools"><button type="button" onclick="password()">Change password</button><button type="button" onclick="signOut()">Sign out</button></div>`,
+  );
+}
+async function signOut() {
+  try {
+    await auth({ action: "logout" });
+    tabs.postMessage("logout");
+    location.replace("/");
+  } catch (e) {
+    notice(e.message);
+  }
+}
+function password() {
+  show(
+    "Change password",
+    field("current", "Current password", "password") +
+      field("password", "New password · 12 characters minimum", "password") +
+      field("confirm", "Confirm password", "password"),
+    "Change password",
+    (b) => {
+      if (b.password !== b.confirm) throw Error("Passwords do not match");
+      return { action: "password", current: b.current, password: b.password };
+    },
+  );
+}
+function adminPage() {
+  const branches = page === 8;
+  const body = branches
+    ? `<div class="fleet">${session.branches.map((b) => `<section><h2>${icon("factory")} ${esc(b.name)} ${b.demo ? '<span class="badge">Demo</span>' : ""}</h2><p>${esc(b.location)} · ${session.users.filter((u) => u.enabled && u.assignments[b.id]).length} active staff</p><div class="branch-actions"><button onclick="editBranch(${b.id})">Edit branch</button><button onclick="changeBranch(${b.id}).then(()=>go(0))">Open ${icon("arrow-right")}</button></div></section>`).join("")}</div>`
+    : `<section class="list"><div class="scroll"><table><thead><tr><th>Team member</th><th>Email</th><th>Branch access</th><th>Status</th><th></th></tr></thead><tbody>${session.users
+        .map(
+          (u) =>
+            `<tr onclick="editUser(${u.id})"><td>${esc(u.name)}</td><td>${esc(u.email)}</td><td>${session.branches
+              .filter((b) => u.assignments[b.id])
+              .map((b) => esc(b.name) + " · " + esc(u.assignments[b.id]))
+              .join(
+                "<br>",
+              )}</td><td><span class="badge ${u.enabled ? "s7" : "s0"}">${u.enabled ? "Active" : "Disabled"}</span></td><td><button>Edit</button></td></tr>`,
+        )
+        .join(
+          "",
+        )}</tbody></table></div>${session.users.length ? "" : '<p class="empty">No staff accounts yet. Add a user to assign branch access.</p>'}</section><section class="permissions"><h2>Branch permissions</h2><p>All staff can view operational records in their assigned branches.</p>${session.roles.map((r, i) => `<div><b>${r}</b>${["Waste records, permits, evidence and AFM worksheets", "All branch operations and billing", "Fleet, bookings, pickup, arrival and fee visibility", "Record gross and tare weights", "Sort materials and dispatch inventory", "Review charges and record payments", "View operations only", "Employees, attendance, leave and payroll drafts", "Review payroll, post approved totals and record payments"][i]}</div>`).join("")}</section>`;
+  return `<div class="heading"><div><h1>${pages[page]}</h1><p>${branches ? "Manage facilities across your organization." : "Manage staff accounts and assign a role at each branch."}</p></div><button class="primary" onclick="${branches ? "editBranch()" : "editUser()"}">${icon("plus")} Add ${branches ? "branch" : "user"}</button></div>${body}`;
+}
+function editBranch(id) {
+  const b = session.branches.find((b) => b.id === id);
+  show(
+    id ? "Edit branch" : "Add branch",
+    field("name", "Branch name", "text", esc(b?.name || "")) +
+      field("location", "Location", "text", esc(b?.location || "")),
+    "Save branch",
+    (v) => ({ ...v, id, action: "branch" }),
+  );
+}
+function editUser(id) {
+  const u = session.users.find((u) => u.id === id);
+  show(
+    id ? "Edit user" : "Add user",
+    field("name", "Full name", "text", esc(u?.name || "")) +
+      field("email", "Email address", "email", esc(u?.email || "")) +
+      `<label>${id ? "Reset password (leave blank to keep)" : "Password · 12 characters minimum"}<input type="password" autocomplete="new-password" name="password" minlength="12" maxlength="120" ${id ? "" : "required"}></label><label>Account status<select name="enabled"><option value="yes">Active</option><option value="no" ${u && !u.enabled ? "selected" : ""}>Disabled</option></select></label><h3>Branch access</h3>${session.branches.map((b) => `<label>${esc(b.name)}<select name="role${b.id}"><option value="">No access</option>${session.roles.map((r) => `<option ${u?.assignments[b.id] === r ? "selected" : ""}>${r}</option>`).join("")}</select></label>`).join("")}`,
+    "Save user",
+    (v) => ({
+      action: "user",
+      id,
+      name: v.name,
+      email: v.email,
+      password: v.password,
+      enabled: v.enabled === "yes",
+      memberships: session.branches
+        .filter((b) => v["role" + b.id])
+        .map((b) => ({ branch: b.id, role: v["role" + b.id] })),
+    }),
+  );
+}
+
+const tabs = new BroadcastChannel("greenpack");
+tabs.onmessage = () => location.reload();
+
+let recoveryPoll;
+async function recoveryJob(job) {
+  const selected = $("restorePoint")?.value;
+  const [source, id] =
+    job === "backup" ? ["local", "latest"] : selected.split("/");
+  const scope = branch;
+  for (const el of document.querySelectorAll(".drActions button"))
+    el.disabled = true;
+  try {
+    const res = await fetch("/api?branch=" + branch, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "recovery_job", job, source, id }),
+    });
+    if (res.status === 401) return loginScreen(await res.text());
+    if (!res.ok) throw Error(await res.text());
+    notice(
+      job === "recover" ? "Check this Mac for confirmation" : "Request queued",
+    );
+    if (session && page === 14 && branch === scope) await sync();
+  } catch (e) {
+    notice(e.message);
+    for (const el of document.querySelectorAll(".drActions button"))
+      el.disabled = false;
+  }
+}
+function systemView() {
+  const o = session.operations,
+    m = o.monitor;
+  const stamp = (n) => (n ? new Date(n * 1000).toLocaleString() : "No record");
+  const dr = o.recovery,
+    alerts = dr?.security?.alerts || [];
+  const busy = dr?.pending || dr?.job?.state === "running";
+  clearTimeout(recoveryPoll);
+  if (busy)
+    recoveryPoll = setTimeout(() => {
+      if (session?.admin && page === 14 && !modal.open)
+        sync().catch(() =>
+          notice("Service restarting. Refresh after recovery."),
+        );
+    }, 5000);
+  const optionsFor = (list, key) =>
+    (list || [])
+      .map((item) =>
+        opt(
+          key + "/" + item.id,
+          (key === "local" ? "Local" : "Secondary") +
+            " · " +
+            stamp(item.time) +
+            " · " +
+            item.id.slice(0, 10),
+        ),
+      )
+      .join("");
+  const points =
+    optionsFor(dr?.snapshots, "local") +
+    optionsFor(dr?.offsite?.items, "offsite");
+  const btn = (job, label, cls = "border") =>
+    '<button class="' +
+    cls +
+    '" ' +
+    (busy ? "disabled" : "") +
+    " onclick=\"recoveryJob('" +
+    job +
+    "')\">" +
+    label +
+    "</button>";
+  const tests = [dr?.localTest, dr?.secondaryTest].filter(Boolean);
+  const activity = (dr?.events || []).map((r) => [
+    stamp(r.at),
+    esc(r.type),
+    esc(r.message),
+  ]);
+  const age = m ? Date.now() / 1000 - m.checked : Infinity;
+  const card = (label, value) =>
+    `<section class="biCard"><p>${label}</p><strong>${esc(value)}</strong></section>`;
+  $("main").innerHTML =
+    `<div class="bi"><div class="heading"><div><h1>System health</h1><p>Administrator view · Local installation · administrator only</p></div><button class="primary" onclick="sync().catch(e=>notice(e.message))">Refresh</button></div>
+ <div class="biGrid">${card("Monitor", !o.secure ? "Development mode" : age > 900 ? "Check monitor" : m.status) + card("Last check", stamp(m?.checked)) + card("Encrypted backup", stamp(m?.backup)) + card("Restore test", stamp(m?.restore)) + card("TLS certificate expires", stamp(m?.expires)) + card("Free disk", m ? Math.round(m.free / 1024) + " MB" : "Unknown")}</div>
+ ${
+   !dr
+     ? ""
+     : `<section class="biCard">
+ <h2>Backup and recovery</h2>
+ <p>Encrypted local snapshots every six hours · Weekly restore test · Offsite delivery <b>${esc(dr.offsite?.status || "Disabled")}</b></p>
+ <div class="biRow drActions">${btn("backup", "Back up now", "primary")}<span role="status">${dr.pending ? "Waiting for local worker" : dr.job ? esc(dr.job.job + " · " + dr.job.state) + " · " + stamp(dr.job.at) : ""}</span></div>
+ ${points ? `<div class="biRow drActions"><label>Restore point <select style="max-width:100%" id="restorePoint">${points}</select></label>${btn("restore", "Test restore")}${btn("recover", "Recover Greenpack", "drDanger")}</div>` : "<p>No recovery points in the catalog. Run a backup first.</p>"}
+ <p>Test restore uses a temporary database. Recovery requires confirmation on this Mac and replaces all branches and accounts with the selected version. It signs everyone out and retains the prior database.</p>
+ ${
+   tests.length
+     ? finTable(
+         [
+           "Verified",
+           "Source",
+           "Snapshot",
+           "Time",
+           "Branches",
+           "Loads",
+           "Documents",
+         ],
+         tests.map((t) => [
+           stamp(t.at),
+           esc(t.source),
+           esc(t.id.slice(0, 10)),
+           t.seconds + " s",
+           t.branches,
+           t.loads,
+           t.documents,
+         ]),
+       )
+     : ""
+ }
+ ${dr.recovery ? "<p>Last recovery " + stamp(dr.recovery.at) + " · Preserved database " + esc(dr.recovery.previous || "none") + "</p>" : ""}</section>
+ <section class="biCard"><h2>Security alerts</h2>
+ ${alerts.map((a) => '<p class="biNote">' + esc(a) + "</p>").join("") || "<p>" + (dr.security ? "No active alerts on the last scan." : "Waiting for the first scan.") + "</p>"}
+ <p>Local scan · ${stamp(dr.security?.at)} · Failed logins in the last 15 minutes · ${dr.security?.counts?.failed || 0}</p>
+ ${finTable(["Time", "Event", "Details"], activity, "No recovery activity yet")}</section>`
+ }
+ <section class="biCard"><h2>Requests since service startup</h2>${finTable(["Requests", "Server errors", "401 / 403 / 429", "At least 2 seconds"], [[o.requests, o.errors, o.denied, o.slow]])}<p>Counts include monitoring, sign-in prompts and denied requests. Backup and restore times show the latest successful runs. The local backup repository shares this Mac’s disk.</p></section></div>`;
+}

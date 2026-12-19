@@ -1,0 +1,15 @@
+SELECT jsonb_build_object(
+ 'notes',coalesce((SELECT jsonb_agg(c ORDER BY id DESC) FROM corrections c WHERE branch=$1),'[]'),
+ 'payrollPayments',coalesce((SELECT jsonb_agg(p) FROM payroll_bank p WHERE branch=$1 AND amount<>0),'[]'),
+ 'bank',coalesce((SELECT jsonb_agg(to_jsonb(l)||jsonb_build_object('payment',coalesce(to_jsonb(m.payment),to_jsonb('HR-'||m.run||'-'||m.kind))) ORDER BY day DESC,id DESC) FROM bank_lines l LEFT JOIN bank_matches m ON m.entry=l.id WHERE branch=$1),'[]'),
+ 'rates',coalesce((SELECT jsonb_agg(r ORDER BY effective DESC,id DESC) FROM lot_rates r WHERE branch=$1),'[]'),
+ 'moves',coalesce((SELECT jsonb_agg(m) FROM source_movements m WHERE branch=$1),'[]'),
+ 'closes',coalesce((SELECT jsonb_agg(c ORDER BY year DESC) FROM fiscal_closes c WHERE branch=$1),'[]'),
+ 'records',coalesce((SELECT jsonb_agg(t ORDER BY id DESC) FROM tax_records t WHERE branch=$1),'[]'),
+ 'sharedCui',EXISTS(SELECT FROM finance_profiles f JOIN finance_profiles other ON other.profile->>'cui'=f.profile->>'cui' AND other.branch<>f.branch WHERE f.branch=$1 AND f.profile->>'country'='RO'),
+ 'profile',(SELECT profile FROM finance_profiles WHERE branch=$1),
+ 'parties',coalesce((SELECT jsonb_agg(details||jsonb_build_object('id',id) ORDER BY details->>'name') FROM parties WHERE branch=$1),'[]'),
+ 'docs',coalesce((SELECT jsonb_agg(to_jsonb(d)||jsonb_build_object('author',u.name,'firm',ro_identity(d.firm),'contact',ro_identity(d.contact)) ORDER BY d.id DESC) FROM finance_balances d JOIN users u ON u.id=d.actor WHERE d.branch=$1),'[]'),
+ 'steps',coalesce((SELECT jsonb_agg(to_jsonb(s)||jsonb_build_object('author',u.name) ORDER BY s.at) FROM purchase_steps s JOIN users u ON u.id=s.actor WHERE s.branch=$1),'[]'),
+ 'payments',coalesce((SELECT jsonb_agg(to_jsonb(p)||jsonb_build_object('author',u.name) ORDER BY p.id DESC) FROM settlements p JOIN users u ON u.id=p.actor WHERE p.branch=$1),'[]'),
+ 'journal',coalesce((SELECT jsonb_agg(j ORDER BY day DESC,ref) FROM finance_journal j WHERE j.branch=$1),'[]'))

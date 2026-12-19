@@ -1,0 +1,25 @@
+#!/bin/bash
+# Optional first argument points to the original pilot cluster's private socket.
+source "$(dirname "$0")/runtime"
+[[ ! -e status/initialized ]] || exit 1
+for role in gp_owner gp_runtime;do
+ if [[ $(psql -Xw -U postgres -d postgres -Atc "SELECT count(*) FROM pg_roles WHERE rolname='$role'") = 0 ]];then
+  printf "CREATE ROLE %s LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '%s';\n" "$role" "$(cat secrets/$role)" |psql -Xw -U postgres -v ON_ERROR_STOP=1 -d postgres
+ fi
+done
+if [[ $(psql -Xw -U postgres -d postgres -Atc "SELECT count(*) FROM pg_database WHERE datname='greenpack'") = 0 ]];then
+ createdb -w -U postgres -O gp_owner greenpack
+fi
+psql -Xw -v ON_ERROR_STOP=1 <<'SQL'
+REVOKE ALL ON DATABASE greenpack FROM PUBLIC;
+GRANT CONNECT ON DATABASE greenpack TO gp_runtime;
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+SQL
+if [[ -n "${1:-}" ]]; then
+ pg_dump -h "$1" -U gp_app -w -Fc -Z0 --no-owner --no-privileges --exclude-table-data=scale_arms --exclude-table-data=sessions --exclude-table-data=portal_sessions --exclude-table-data=attempts greenpack |
+ pg_restore -w --no-owner --no-privileges --single-transaction -d greenpack
+fi
+"$GP_HOME/bin/migrate"
+if [[ $(psql -XwAtc 'SELECT count(*) FROM users') != 0 ]];then rm -f secrets/setup-code;fi
+restic init
+touch status/initialized

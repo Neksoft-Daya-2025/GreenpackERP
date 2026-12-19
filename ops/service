@@ -1,0 +1,9 @@
+#!/bin/bash
+source "$(dirname "$0")/runtime"
+case "$1" in
+ database) exec postgres -D "$GP_HOME/data" ;;
+ app) for i in {1..40}; do if pg_isready -q; then exec greenpack; fi; sleep 1; done; exit 1 ;;
+ https) exec caddy run --config Caddyfile ;;
+ backup|monitor|restore|queue) exec "$GP_HOME/bin/maintenance" "$1" ;;
+ *) exit 64 ;;
+esac

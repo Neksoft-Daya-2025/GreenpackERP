@@ -1,0 +1,12 @@
+#!/bin/bash
+set -euo pipefail
+GP_HOME="${GP_HOME:-$HOME/.greenpack}"
+src="${1:-.local/ops-test/pg}"
+cp "$src/lib/libpq.5.dylib" "$GP_HOME/bin/"
+for exe in pg_dump pg_restore psql pg_isready createdb dropdb;do
+ cp "$src/bin/$exe" "$GP_HOME/bin/"
+ dest="$GP_HOME/bin/$exe"
+ lib=$(otool -L "$dest"|awk '/libpq\.5.dylib / {sub(/^[[:space:]]+/,"");sub(/ \(compatibility.*/,"");print}')
+ install_name_tool -change "$lib" '@loader_path/libpq.5.dylib' "$dest"
+ codesign --force --sign - "$dest"
+done

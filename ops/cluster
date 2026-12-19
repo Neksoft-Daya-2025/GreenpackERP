@@ -1,0 +1,24 @@
+#!/bin/bash
+source "$(dirname "$0")/runtime"
+[[ ! -e data ]] || { echo 'Cluster already exists'; exit 1; }
+mkdir -p secrets status run logs
+for key in postgres gp_owner gp_runtime backup-key setup-code; do
+ if [[ ! -s secrets/$key ]]; then openssl rand -hex 32 >"secrets/$key"; fi
+ chmod 600 "secrets/$key"
+done
+for user in postgres gp_owner; do
+ printf 'localhost:5432:*:%s:%s\n' "$user" "$(cat secrets/$user)"
+ printf '%s:5432:*:%s:%s\n' "$PGHOST" "$user" "$(cat secrets/$user)"
+done > secrets/pgpass
+chmod 600 secrets/pgpass
+initdb -D "$GP_HOME/data" --encoding=UTF8 --locale=C -U postgres --pwfile=secrets/postgres --auth-local=scram-sha-256 --auth-host=reject
+cat >>data/postgresql.conf <<CONF
+listen_addresses = ''
+unix_socket_directories = '$PGHOST'
+unix_socket_permissions = 0700
+password_encryption = 'scram-sha-256'
+log_min_error_statement = panic
+log_parameter_max_length_on_error = 0
+log_statement = 'none'
+timezone = 'Europe/Bucharest'
+CONF

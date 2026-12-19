@@ -1,0 +1,20 @@
+[package]
+name="greenpack"
+version="0.1.0"
+edition="2024"
+default-run="greenpack"
+
+[dependencies]
+axum="0.8"
+tokio={version="1",features=["macros","rt-multi-thread","net"]}
+rusqlite="0.37"
+serde={version="1",features=["derive"]}
+serde_json="1"
+chrono="0.4"
+tokio-postgres={version="0.7",features=["with-serde_json-1"]}
+deadpool-postgres="0.14"
+argon2="0.5"
+rand="0.8"
+sha2="0.10"
+base64ct = { version = "1.8.3", features = ["alloc"] }
+jpeg-decoder = { version = "0.3.2", default-features = false }

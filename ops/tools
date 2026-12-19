@@ -1,0 +1,27 @@
+#!/bin/bash
+# Intel macOS release tools. The source archive and binaries must pass their release checksums.
+set -euo pipefail
+umask 077
+mkdir -p .local/ops-test
+cd .local/ops-test
+download(){
+ if [[ ! -f "$2" ]];then curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 "$1" -o "$2";fi
+ echo "$3  $2" | shasum -a 256 -c -
+}
+download https://github.com/restic/restic/releases/download/v0.20.0/restic_0.20.0_darwin_amd64.bz2 r.bz2 21f0070ef2bc6f3da2e33c070628e3e026e5237ba5fcddb1f9e0e8cabdd809d5
+download https://github.com/caddyserver/caddy/releases/download/v2.11.9/caddy_2.11.9_mac_amd64.tar.gz caddy.tar.gz 22af256a2cc45606f6bfa8786cd89130529331319665926f4e972234a658fb30
+download https://ftp.postgresql.org/pub/source/v19.0/postgresql-19.0.tar.bz2 pg.tar.bz2 a89fd70efbad6a08c7dbed8d4872e3af30170d9e5ca9dc7906523be95b4e692d
+bunzip2 -c r.bz2 >restic
+chmod 700 restic
+tar -xzf caddy.tar.gz caddy
+if [[ ! -x pg/bin/createdb ]];then
+ tar -xjf pg.tar.bz2
+ cd postgresql-19.0
+ export PATH="/usr/local/opt/bison/bin:$PATH"
+ ./configure --without-icu --without-readline --without-zlib --prefix="$PWD/../pg"
+ make -C src/backend generated-headers
+ for dir in src/interfaces/libpq src/bin/pg_dump src/bin/psql src/bin/scripts;do
+  make -C "$dir"
+  make -C "$dir" install
+ done
+fi

@@ -1,0 +1,39 @@
+{
+ admin off
+ auto_https off
+ persist_config off
+}
+http://localhost:8794 {
+ bind 127.0.0.1 ::1
+ request_body {
+  max_size 2MB
+ }
+ @field {
+  method POST
+  path /mobile/api
+  header Origin http://localhost:8794
+ }
+ @assets {
+  method GET HEAD
+  path /mobile/ /mobile/field.css /mobile/field.js /mobile/sw.js /mobile/app.webmanifest /mobile/icon.png /mobile/small.png
+ }
+ handle @field {
+  reverse_proxy unix/{$GP_HOME}/run/api.sock {
+   header_up -Cookie
+   header_up -Authorization
+   header_up Host localhost:8443
+   header_up Origin https://localhost:8443
+  }
+ }
+ handle @assets {
+  reverse_proxy unix/{$GP_HOME}/run/api.sock {
+   header_up -Cookie
+   header_up -Authorization
+   header_up Host localhost:8443
+   header_up -Origin
+  }
+ }
+ handle {
+  respond 403
+ }
+}

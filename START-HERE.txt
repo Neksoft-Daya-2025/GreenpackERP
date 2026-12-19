@@ -1,0 +1,10 @@
+Greenpack development handoff through Phase 15
+
+Copy greenpack-source.tar.gz to the new computer and extract it into a fresh directory. This preserves Unix executable permissions. The same project files are also available directly in this folder.
+
+Start with README.md and OPERATIONS.md. The existing installer and PostgreSQL helper target Intel macOS. Check compatibility before using them on a different platform. The Start Greenpack launcher expects a machine with services already installed.
+
+Use a Rust toolchain supporting edition 2024. Run cargo test --locked from the extracted folder after installing build dependencies. The project includes demo.sqlite and migrations through 013. The installed database, credentials, certificates, local test environment, build outputs and Codex Git metadata are excluded. No user commits were present on main.
+
+Database transfer update
+The live PostgreSQL database is now included separately in live-database/greenpack.dump. Copy the live-database folder along with the project archive and follow live-database/RESTORE.txt before starting the app.

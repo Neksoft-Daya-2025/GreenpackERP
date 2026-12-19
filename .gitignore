@@ -1,0 +1,11 @@
+/target
+*.sqlite*
+/.local/
+
+._*
+/live-database/
+*.tar.gz
+/target/
+.env*
+/secrets/
+

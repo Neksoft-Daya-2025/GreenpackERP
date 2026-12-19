@@ -1,0 +1,166 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  font:
+    16px/1.45 system-ui,
+    sans-serif;
+  color: #123c31;
+  background: #f3f6f1;
+}
+header {
+  background: #103f32;
+  color: white;
+  padding: 16px 0;
+}
+header div,
+main {
+  max-width: 600px;
+  margin: auto;
+  padding: 0 18px;
+}
+header div,
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+header strong {
+  font-size: 19px;
+  letter-spacing: -0.6px;
+}
+header span {
+  font-weight: 400;
+  color: #bcf083;
+}
+button,
+input {
+  font: inherit;
+  border-radius: 12px;
+  padding: 13px;
+  border: 1px solid #cedad4;
+  width: 100%;
+  background: white;
+  color: inherit;
+}
+button {
+  font-weight: 650;
+  cursor: pointer;
+  min-height: 46px;
+}
+button:disabled {
+  opacity: 0.6;
+}
+header button,
+.plain {
+  width: auto;
+  margin-left: auto;
+  background: transparent;
+  color: inherit;
+  border-color: #729987;
+  padding: 8px 14px;
+}
+button.go {
+  background: #175a43;
+  color: white;
+  border: none;
+  margin-top: 15px;
+}
+.track {
+  background: #d9f7a6;
+  border-color: #d9f7a6;
+}
+#status,
+footer,
+small,
+p {
+  font-size: 14px;
+  color: #526a60;
+}
+#status {
+  padding: 15px 0;
+}
+h1,
+h2 {
+  letter-spacing: -0.8px;
+  line-height: 1.12;
+  margin: 10px 0;
+}
+h1 {
+  font-size: 30px;
+}
+h2 {
+  font-size: 21px;
+}
+article {
+  padding: 20px;
+  background: #fff;
+  border-radius: 20px;
+  border: 1px solid #dce5de;
+  margin: 16px 0;
+  box-shadow: 0 4px 12px #14362006;
+  overflow-wrap: anywhere;
+}
+b {
+  display: inline-block;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: #24674b;
+  background: #e8f5db;
+  border-radius: 6px;
+  padding: 5px 9px;
+}
+label {
+  display: block;
+  font-weight: 600;
+  margin: 17px 0 6px;
+}
+input {
+  margin-top: 7px;
+}
+canvas {
+  touch-action: none;
+  border: 1px dashed #8fa69c;
+  border-radius: 12px;
+  width: 100%;
+  background: #fafbf9;
+}
+#preview {
+  width: 100%;
+  border-radius: 10px;
+}
+footer {
+  padding: 15px 0 50px;
+}
+footer button {
+  margin-top: 18px;
+}
+#error:not(:empty),
+.warning {
+  color: #883624;
+  background: #ffeadb;
+  padding: 14px;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+#error:not(:empty) {
+  position: sticky;
+  bottom: 5px;
+}
+#gps {
+  font-size: 14px;
+  padding: 8px 0;
+}
+#clear {
+  font-size: 14px;
+  margin-bottom: 6px;
+}
+#code {
+  text-transform: uppercase;
+  font-family: monospace;
+}
+.row > * {
+  flex: 1;
+}

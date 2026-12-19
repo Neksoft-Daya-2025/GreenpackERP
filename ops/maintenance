@@ -1,0 +1,58 @@
+#!/bin/bash
+source "$(dirname "$0")/runtime"
+job="$1"
+case "$job" in
+ backup) exec "$GP_HOME/bin/dr" backup ;;
+ restore) exec "$GP_HOME/bin/dr" weekly ;;
+ queue) exec "$GP_HOME/bin/dr" queue ;;
+esac
+stamp() { date +%s > "status/$1.tmp"; mv "status/$1.tmp" "status/$1"; }
+readstamp() { if [[ -s "status/$1" ]]; then cat "status/$1";else echo 0;fi; }
+notify() {
+ echo "$(date -u) $1" >>logs/alerts.log
+ /usr/bin/osascript -e "display notification \"$1\" with title \"Greenpack\"" >/dev/null 2>&1 || true
+}
+failed() {
+ touch "status/$job.failed"
+ notify "Greenpack $job failed. Check the service logs."
+}
+trap failed ERR
+case "$job" in
+ snapshot|safety)
+  restic --retry-lock 5m backup --tag postgres --stdin-filename greenpack.dump --stdin-from-command -- \
+    pg_dump -w -Fc -Z0 --no-owner --no-privileges --exclude-table-data=scale_arms --exclude-table-data=sessions --exclude-table-data=portal_sessions --exclude-table-data=attempts greenpack
+  stamp backup
+  if [[ "$job" == snapshot ]] && (( $(date +%s) - $(readstamp retention) > 86400 ));then
+    restic --retry-lock 5m forget --tag postgres --keep-last 8 --keep-daily 14 --keep-weekly 8 --keep-monthly 6 --prune
+    stamp retention
+  fi
+  ;;
+ monitor)
+  now=$(date +%s)
+  free=$(df -k . |awk 'END {print $4}')
+  backup=$(readstamp backup)
+  restore=$(readstamp restore)
+  expiry=$(openssl x509 -noout -enddate -in tls/localhost.pem |cut -d= -f2)
+  expires=$(LC_ALL=C date -ujf '%b %e %T %Y %Z' "$expiry" +%s)
+  reason=Healthy
+  "$GP_HOME/bin/dr" scan
+  if ! grep -q '"alerts": \[\]' status/security.json;then reason=Review-alerts;fi
+  (( now-restore <= 777600 )) || reason=Restore-overdue
+  (( now-backup <= 28800 )) || reason=Backup-overdue
+  (( expires-now > 2592000 )) || reason=Renew-TLS
+  (( free > 2097152 )) || reason=Disk-low
+  [[ ! -e status/backup.failed && ! -e status/restore.failed ]] || reason=Recovery-job-failed
+  curl --noproxy '*' --silent --fail --max-time 8 --cacert tls/localhost.pem https://localhost:8443/readyz | grep -q '"ready"' || reason=Unavailable
+  printf '{"status":"%s","checked":%d,"free":%d,"backup":%d,"restore":%d,"expires":%d}\n' "$reason" "$now" "$free" "$backup" "$restore" "$expires" >status/health.tmp
+  mv status/health.tmp status/health.json
+  if [[ ! -f status/last || $(cat status/last) != "$reason" ]];then
+    if [[ "$reason" != Healthy || -f status/last ]];then notify "System health changed to $reason";fi
+    echo "$reason" >status/last
+  fi
+  for f in logs/*.log logs/*.jsonl;do
+    if [[ -f "$f" && $(stat -f%z "$f") -gt 5242880 ]];then cp "$f" "$f.1"; : > "$f";fi
+  done
+  ;;
+ *) exit 64 ;;
+esac
+rm -f "status/$job.failed"

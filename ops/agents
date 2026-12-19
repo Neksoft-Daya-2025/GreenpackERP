@@ -1,0 +1,43 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+root="$HOME/.greenpack"
+agents="$HOME/Library/LaunchAgents"
+mkdir -p "$agents"
+domain="gui/$(id -u)"
+action=$1;shift
+for job in "$@";do
+ label="ro.greenpack.$job"
+ file="$agents/$label.plist"
+ if [[ $action == stop ]];then
+   launchctl bootout "$domain/$label" || true
+   continue
+ fi
+ case "$job" in
+  database|app|https) when='<key>KeepAlive</key><true/>' ;;
+  backup) when='<key>StartInterval</key><integer>21600</integer><key>RunAtLoad</key><true/>' ;;
+  queue) when='<key>StartInterval</key><integer>15</integer>' ;;
+  monitor) when='<key>StartInterval</key><integer>300</integer><key>RunAtLoad</key><true/>' ;;
+  restore) when='<key>StartCalendarInterval</key><dict><key>Weekday</key><integer>0</integer><key>Hour</key><integer>4</integer><key>Minute</key><integer>30</integer></dict>' ;;
+  *) exit 64 ;;
+ esac
+ cat >"$file" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>$label</string>
+<key>ProgramArguments</key><array><string>$root/bin/service</string><string>$job</string></array>
+<key>WorkingDirectory</key><string>$root</string>
+<key>ThrottleInterval</key><integer>15</integer>
+<key>ExitTimeOut</key><integer>60</integer>
+<key>StandardOutPath</key><string>$root/logs/$job.log</string>
+<key>StandardErrorPath</key><string>$root/logs/$job.log</string>
+$when
+</dict></plist>
+PLIST
+ plutil -lint "$file"
+ if launchctl print "$domain/$label" >/dev/null 2>&1;then
+   launchctl bootout "$domain/$label"
+ fi
+ launchctl bootstrap "$domain" "$file"
+done

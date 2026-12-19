@@ -1,0 +1,28 @@
+#!/bin/bash
+# New installations only. Explicit invocation provisions local SSL trust and login jobs.
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/.."
+export GP_HOME="$HOME/.greenpack"
+[[ ! -e "$GP_HOME" ]] || { echo 'Existing Greenpack installation. Use the upgrade instructions.';exit 1; }
+source "$HOME/.cargo/env"
+cargo build --locked --release --bin greenpack --bin gateway
+ops/tools
+if [[ ! -x .local/node_modules/@embedded-postgres/darwin-x64/native/bin/initdb ]];then
+ npm install --prefix .local --ignore-scripts @embedded-postgres/darwin-x64@19.0.0-beta.20
+fi
+mkdir -p "$GP_HOME"/{bin,run,secrets,logs,status}
+cp -R .local/node_modules/@embedded-postgres/darwin-x64/native "$GP_HOME/postgres"
+cp migrations/{012,013}.sql ops/{dr,recovery.py,agents,bootstrap,certificate.sh,cluster,maintenance,migrate,runtime,service} .local/ops-test/{caddy,restic} target/release/{greenpack,gateway} "$GP_HOME/bin/"
+swiftc ops/cloud-status.swift -o "$GP_HOME/bin/cloud-status"
+cp ops/Caddyfile "$GP_HOME/"
+ops/clients
+ops/certificate.sh trust
+ops/cluster
+ops/agents install database
+for i in {1..45};do if "$GP_HOME/bin/pg_isready" -q -h "$GP_HOME/run" -U postgres -d postgres; then break; fi;sleep 1;done
+ops/bootstrap "${1:-}"
+ops/agents install app https
+ops/maintenance backup
+ops/maintenance restore
+ops/agents install backup restore monitor queue

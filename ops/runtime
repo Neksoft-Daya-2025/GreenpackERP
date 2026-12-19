@@ -1,0 +1,10 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+export GP_HOME="${GP_HOME:-$HOME/.greenpack}"
+cd "$GP_HOME"
+export PATH="$GP_HOME/bin:$GP_HOME/postgres/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+export PGHOST="$GP_HOME/run" PGDATABASE=greenpack PGUSER=gp_owner PGPASSFILE="$GP_HOME/secrets/pgpass" PGCONNECT_TIMEOUT=5
+export RESTIC_REPOSITORY="$GP_HOME/repository" RESTIC_PASSWORD_FILE="$GP_HOME/secrets/backup-key" RESTIC_CACHE_DIR="$GP_HOME/cache"
+export GREENPACK_SECURE=1
+export TZ=Europe/Bucharest

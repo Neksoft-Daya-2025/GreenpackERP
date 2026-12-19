@@ -1,0 +1,34 @@
+{
+ admin off
+ auto_https off
+ servers {
+  timeouts {
+   read_header 8s
+   read_body 30s
+   idle 90s
+  }
+ }
+}
+https://localhost:8443 {
+ bind 127.0.0.1 ::1
+ tls tls/localhost.pem tls/localhost.key {
+  protocols tls1.2 tls1.3
+ }
+ request_body {
+  max_size 2MB
+ }
+ header -Server
+ reverse_proxy unix/{$GP_HOME}/run/api.sock {
+  header_up Host localhost:8443
+  transport http {
+   dial_timeout 3s
+   response_header_timeout 60s
+  }
+ }
+}
+http://127.0.0.1:8787, http://localhost:8787 {
+ bind 127.0.0.1 ::1
+ @browser method GET HEAD
+ redir @browser https://localhost:8443{uri} 308
+ respond 403
+}
