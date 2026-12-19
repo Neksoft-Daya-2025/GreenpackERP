@@ -189,10 +189,16 @@ def stage(source,item,db):
         sql(db,(HOME/'bin/013.sql').read_text())
     if sql(db,'SELECT max(version) FROM migrations')=='13':
         sql(db,(HOME/'bin/014.sql').read_text())
+    if sql(db,'SELECT max(version) FROM migrations')=='14':
+        sql(db,(HOME/'bin/015.sql').read_text())
+    if sql(db,'SELECT max(version) FROM migrations')=='15':
+        sql(db,(HOME/'bin/016.sql').read_text())
+    if sql(db,'SELECT max(version) FROM migrations')=='16':
+        sql(db,(HOME/'bin/017.sql').read_text())
     sql(db,"DELETE FROM scale_arms")
     sql(db,"UPDATE field_devices SET digest=NULL,expires=now() WHERE digest IS NOT NULL; UPDATE field_jobs SET cancelled=true WHERE completed IS NULL")
     result=json.loads(sql(db,CHECKS))
-    if not result['valid'] or result['schema']!=14 or (result['users'] and not result['admins']):
+    if not result['valid'] or result['schema']!=17 or (result['users'] and not result['admins']):
         raise RuntimeError('Failed recovery invariants')
     sql(db,'GRANT USAGE ON SCHEMA public TO gp_runtime; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO gp_runtime; GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO gp_runtime; REVOKE UPDATE,INSERT,DELETE ON migrations FROM gp_runtime;')
     sql('postgres','REVOKE ALL ON DATABASE '+db+' FROM PUBLIC; GRANT CONNECT ON DATABASE '+db+' TO gp_runtime;',True)
@@ -223,7 +229,7 @@ def app(start):
 def ready():
     for _ in range(30):
         try:
-            if sql(LIVE,'SELECT max(version) FROM migrations')!='14':return False
+            if sql(LIVE,'SELECT max(version) FROM migrations')!='17':return False
             if not PRODUCTION or output('curl','--noproxy','*','-fsS','--max-time','3','--unix-socket',HOME/'run/api.sock','http://localhost:8443/readyz')=='{"status":"ready"}':
                 return True
         except subprocess.SubprocessError:pass

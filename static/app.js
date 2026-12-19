@@ -26,6 +26,7 @@ const pages = [
   "System",
   "Automation",
   "Smart waste",
+  "Costing & pricing",
 ];
 const icons = [
   "layout-dashboard",
@@ -45,6 +46,7 @@ const icons = [
   "settings-2",
   "route",
   "container",
+  "receipt-text",
 ];
 const materials = [
     "Paper & cardboard",
@@ -169,7 +171,7 @@ function route() {
 function render() {
   if (!session) return;
   if (
-    (page === 16
+    (page === 17 ? !session.costings : page === 16
       ? !iot.allowed()
       : page === 15
         ? !session.canBook
@@ -187,10 +189,11 @@ function render() {
     page = 0;
   $("side").innerHTML =
     `<div class="brand"><svg viewBox="0 0 36 36" width="34"><path fill="#bcf078" d="M2 3h13a13 13 0 0 1 13 13H15A13 13 0 0 1 2 3Z"/><path fill="#76d69a" d="M34 18H21A13 13 0 0 0 8 31h13a13 13 0 0 0 13-13Z"/><path fill="#eefedb" d="M2 15q12 0 12 5L2 32Z"/></svg>Greenpack</div>
- <nav>${[0, 15, 16, 12, 13, 1, 2, 3, 4, 5, 6, 11, 10, 7, 8, 9, 14].map((i) => ((i === 16 ? !iot.allowed() : i === 15 ? !session.canBook : i === 13 ? !session.crm : i === 12 ? !reporting.allowed() : i === 11 ? !session.hr : i === 10 ? !session.environment : i >= 8 && !session.admin) || (i === 6 && !session.finance) ? "" : `${["WORKSPACE", "OPERATIONS", "", "", "", "", "MANAGEMENT", "", "ADMINISTRATION"][i] ? `<small>${["Workspace", "Operations", "", "", "", "", "Management", "", "Administration"][i]}</small>` : ""}<button onclick="go(${i})" class="${page === i ? "active" : ""}">${icon(icons[i])}${i === 11 ? "HR & payroll" : pages[i]}${i === 16 ? '<span id="iotCount" hidden></span>' : ""}</button>`)).join("")}</nav>
+ <nav>${[0, 15, 16, 12, 13, 1, 2, 3, 4, 5, 6, 17, 11, 10, 7, 8, 9, 14].map((i) => ((i === 17 ? !session.costings : i === 16 ? !iot.allowed() : i === 15 ? !session.canBook : i === 13 ? !session.crm : i === 12 ? !reporting.allowed() : i === 11 ? !session.hr : i === 10 ? !session.environment : i >= 8 && !session.admin) || (i === 6 && !session.finance) ? "" : `${["WORKSPACE", "OPERATIONS", "", "", "", "", "MANAGEMENT", "", "ADMINISTRATION"][i] ? `<small>${["Workspace", "Operations", "", "", "", "", "Management", "", "Administration"][i]}</small>` : ""}<button onclick="go(${i})" class="${page === i ? "active" : ""}">${icon(icons[i])}${i === 11 ? "HR & payroll" : pages[i]}${i === 16 ? '<span id="iotCount" hidden></span>' : ""}</button>`)).join("")}</nav>
  <button class="account" onclick="account()"><b>${esc(session.name.slice(0, 2).toUpperCase())}</b><div>${esc(session.name)}<small>${session.active.role}</small></div>${icon("settings-2")}</button>`;
   $("top").innerHTML =
     `<button class="mobile" aria-label="Menu" onclick="document.body.classList.toggle('open')">${icon("menu")}</button><label class="switch">${icon("factory")}<select aria-label="Branch" onchange="changeBranch(+this.value)">${session.branches.map((b) => `<option value="${b.id}" ${branch === b.id ? "selected" : ""}>${esc(b.name)}${b.demo && !/demo/i.test(b.name) ? " · Demo" : ""}</option>`).join("")}</select></label><span class="sep">/</span>${pages[page]}<div class="grow"></div><button class="search" onclick="searchAll()">${icon("search")}<span>Search loads…</span><kbd>⌘ K</kbd></button><button aria-label="Activity log" onclick="go(7)">${icon("history")}</button>`;
+  if (page === 17) return costingView();
   if (page === 16) return iot.open();
   iot.count();
   if (page === 15) return automation.open();
@@ -234,7 +237,40 @@ function render() {
   ][page];
   $("main").innerHTML =
     `<div class="heading"><div><h1>${title}</h1><p>${["Monitor waste movement, recovery and fleet activity.", "Schedule pickups and track loads through every stage.", "Register vehicles and check current assignments.", "Record gross and tare readings in kilograms.", "Allocate each net load by material and residue.", "Review on-hand stock and record outbound loads.", "Track collection fees for dispatched loads.", "Review recorded changes across operations."][page]}</p></div><div class="controls">${!page ? `<label class="period">${icon("calendar-days")}<select aria-label="Reporting period" onchange="days=+this.value;render()">${[7, 14, 30].map((n) => `<option value="${n}" ${days === n ? "selected" : ""}>Last ${n} days</option>`).join("")}</select>${icon("chevron-down")}</label>` : ""}${page < 3 && !session.canBook ? "" : page < 3 ? `<button class="primary" onclick="${page === 2 ? "vehicle()" : "book()"}">${icon("plus")}${page === 2 ? "Add vehicle" : "New booking"}</button>` : `<button class="border" onclick="download()">${icon("download")} Export CSV</button>`}</div></div>
- ${page === 0 ? dashboard() : page === 7 ? activity() : work()}`;
+ ${page === 0 ? '<div id="attendanceLive"></div>' + dashboard() : page === 7 ? activity() : work()}`;
+  if (page === 0) startAttendance();
+}
+let attendanceTimer;
+function paintAttendance(a) {
+  const panel = $("attendanceLive");
+  if (!panel || !a) return;
+  const people = a.people || [];
+  const groups = ["Present", "Late / not arrived", "Absent / no check-in", "Expected", "On leave", "Left", "No shift planned"];
+  const time = (value) => value ? new Date(value).toLocaleTimeString("ro-RO", {timeZone:"Europe/Bucharest", hour:"2-digit", minute:"2-digit"}) : "—";
+  panel.innerHTML = `<section class="list"><div class="heading"><div><h2>Live attendance</h2><p>${esc(a.day)} · Updated ${time(a.checked)} · Bucharest time</p></div></div>
+    <div class="biGrid">${groups.map(s => `<section class="biCard"><p>${esc(s)}</p><strong>${people.filter(p=>p.status===s).length}</strong></section>`).join("")}</div>
+    <div class="scroll"><table><thead><tr><th>Employee</th><th>Department</th><th>Status</th><th>Planned</th><th>Arrived</th><th>Left</th>${a.edit ? "<th>Action</th>" : ""}</tr></thead>
+    <tbody>${people.map(p=>`<tr><td>${esc(p.name)}</td><td>${esc(p.department)}</td><td>${esc(p.status)}</td><td>${time(p.planned)}</td><td>${time(p.arrived)}</td><td>${time(p.departed)}</td>${a.edit ? `<td><button class="border" onclick="clockAttendance(${p.id},'${p.present ? "out" : "in"}')">${p.present ? "Check out" : "Check in"}</button></td>` : ""}</tr>`).join("") || '<tr><td colspan="7">No employees registered for this branch. Add employees in HR.</td></tr>'}</tbody></table></div></section>`;
+}
+async function clockAttendance(employee, direction) {
+  try { await sync({action:"hr_clock", employee, direction}); }
+  catch (e) { notice(e.message); }
+}
+function startAttendance() {
+  clearInterval(attendanceTimer);
+  paintAttendance(session.attendance);
+  attendanceTimer = setInterval(async () => {
+    if (page !== 0 || !$("attendanceLive")) { clearInterval(attendanceTimer); return; }
+    const scope = branch;
+    try {
+      const response = await fetch("/api?branch=" + scope, {cache:"no-store"});
+      if (!response.ok) throw Error();
+      const state = await response.json();
+      if (page === 0 && branch === scope) paintAttendance(state.attendance);
+    } catch {
+      if (page === 0 && $("attendanceLive")) $("attendanceLive").insertAdjacentHTML("afterbegin", '<p role="status">Attendance connection unavailable. Retrying…</p>');
+    }
+  }, 10000);
 }
 function dashboard() {
   const series = Array.from({ length: days * 2 }, (_, i) => {
@@ -796,6 +832,30 @@ async function recoveryJob(job) {
       el.disabled = false;
   }
 }
+let systemLiveTimer;
+async function updateSystemLive() {
+  const panel = document.getElementById("systemLive");
+  if (!panel || page !== 14) {
+    clearInterval(systemLiveTimer);
+    return;
+  }
+  const status = panel.querySelector("[role=status]");
+  try {
+    const response = await fetch("/readyz", {
+      cache: "no-store",
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) throw Error("Database readiness check failed");
+    const data = await response.json();
+    if (data.status !== "ready") throw Error("Service unavailable");
+    status.textContent = "Online · Database ready";
+    status.style.color = "#14785c";
+  } catch {
+    status.textContent = "Offline or unavailable";
+    status.style.color = "#b54735";
+  }
+  panel.querySelector("small").textContent = "Last checked " + new Date().toLocaleTimeString();
+}
 function systemView() {
   const o = session.operations,
     m = o.monitor;
@@ -848,7 +908,7 @@ function systemView() {
     `<section class="biCard"><p>${label}</p><strong>${esc(value)}</strong></section>`;
   $("main").innerHTML =
     `<div class="bi"><div class="heading"><div><h1>System health</h1><p>Administrator view · Local installation · administrator only</p></div><button class="primary" onclick="sync().catch(e=>notice(e.message))">Refresh</button></div>
- <div class="biGrid">${card("Monitor", !o.secure ? "Development mode" : age > 900 ? "Check monitor" : m.status) + card("Last check", stamp(m?.checked)) + card("Encrypted backup", stamp(m?.backup)) + card("Restore test", stamp(m?.restore)) + card("TLS certificate expires", stamp(m?.expires)) + card("Free disk", m ? Math.round(m.free / 1024) + " MB" : "Unknown")}</div>
+ <div class="biGrid"><section class="biCard" id="systemLive"><p>Live system status</p><strong role="status">Checking…</strong><br><small></small></section>${card("Monitor", !o.secure ? "Development mode" : age > 900 ? "Check monitor" : m.status) + card("Last check", stamp(m?.checked)) + card("Encrypted backup", stamp(m?.backup)) + card("Restore test", stamp(m?.restore)) + card("TLS certificate expires", stamp(m?.expires)) + card("Free disk", m ? Math.round(m.free / 1024) + " MB" : "Unknown")}</div>
  ${
    !dr
      ? ""
@@ -889,4 +949,7 @@ function systemView() {
  ${finTable(["Time", "Event", "Details"], activity, "No recovery activity yet")}</section>`
  }
  <section class="biCard"><h2>Requests since service startup</h2>${finTable(["Requests", "Server errors", "401 / 403 / 429", "At least 2 seconds"], [[o.requests, o.errors, o.denied, o.slow]])}<p>Counts include monitoring, sign-in prompts and denied requests. Backup and restore times show the latest successful runs. The local backup repository shares this Mac’s disk.</p></section></div>`;
+  clearInterval(systemLiveTimer);
+  updateSystemLive();
+  systemLiveTimer = setInterval(updateSystemLive, 10000);
 }

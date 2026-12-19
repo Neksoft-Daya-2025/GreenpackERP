@@ -3,6 +3,30 @@ use chrono::{Datelike, Months, NaiveDate, NaiveTime, Timelike};
 use deadpool_postgres::Transaction;
 mod pay;
 
+pub async fn attendance(tx: &Transaction<'_>, b: i32, role: &str) -> Result<Value> {
+    let mut result: Value = tx.query_one(include_str!("attendance.sql"), &[&b]).await?.get(0);
+    result["edit"] = json!(hr_role(role));
+    Ok(result)
+}
+
+async fn record_attendance(tx: &Transaction<'_>, b: i32, uid: i32, v: &Value) -> Result<String> {
+    let employee = number(&v["employee"])?;
+    tx.query_one("SELECT pg_advisory_xact_lock(709,$1)", &[&employee]).await?;
+    let active = tx.query_opt("SELECT id FROM employees WHERE branch=$1 AND id=$2 AND hired<=(now() AT TIME ZONE 'Europe/Bucharest')::date AND (last_day IS NULL OR last_day>=(now() AT TIME ZONE 'Europe/Bucharest')::date)", &[&b,&employee]).await?.is_some();
+    if !active { return Err(bad("Employee is not active in this branch")); }
+    let open = tx.query_opt("SELECT id FROM attendance WHERE branch=$1 AND employee=$2 AND departed IS NULL", &[&b,&employee]).await?;
+    match (v["direction"].as_str(), open) {
+        (Some("in"), None) => {
+            tx.execute("INSERT INTO attendance(branch,employee,recorded_by) VALUES($1,$2,$3)", &[&b,&employee,&uid]).await?;
+        }
+        (Some("out"), Some(_)) => {
+            tx.execute("UPDATE attendance SET departed=now() WHERE branch=$1 AND employee=$2 AND departed IS NULL", &[&b,&employee]).await?;
+        }
+        _ => return Err(bad("Attendance state has changed. Refresh and try again")),
+    }
+    Ok(format!("Attendance · employee #{employee}"))
+}
+
 fn date(v: &Value, k: &str) -> Result<NaiveDate> {
     let s = field(v, k)?;
     s.parse::<NaiveDate>()
@@ -314,6 +338,7 @@ pub async fn apply(tx: &Transaction<'_>, b: i32, uid: i32, role: &str, v: &Value
     let today = NaiveDateTime::parse_from_str(&at, "%Y-%m-%d %H:%M:%S")
         .map_err(|_| bad("Clock unavailable"))?;
     let detail = match action.as_str() {
+        "hr_clock" if hr_role(role) => record_attendance(tx, b, uid, v).await?,
         "hr_post" | "hr_proof" if payroll_role(role) => {
             pay::finalise(tx, b, uid, v, today.date()).await?
         }

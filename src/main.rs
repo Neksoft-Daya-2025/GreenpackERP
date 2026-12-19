@@ -8,6 +8,7 @@ use chrono::{Duration, Local, NaiveDateTime};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+mod costing;
 #[derive(Default, Serialize, Deserialize)]
 struct Ledger {
     fleet: Vec<Vehicle>,
@@ -371,7 +372,9 @@ async fn access(
             tx.query_one("SELECT pg_advisory_xact_lock(708,$1)", &[&b])
                 .await?;
         }
-        if action.starts_with("iot_") {
+        if matches!(action.as_str(), "costing_save" | "costing_rate") {
+            costing::apply(&tx, b, uid, role, &v).await?;
+        } else if action.starts_with("iot_") {
             iot::apply(&tx, b, uid, role, &digest, &v).await?;
         } else if action == "automation_apply" {
             automation::apply(&tx, b, uid, role, &v).await?;
@@ -426,6 +429,8 @@ async fn access(
     let finance = matches!(role, "Administrator" | "Manager" | "Finance" | "Dispatcher");
     let crm = crm::snapshot(&tx, b, role).await?;
     let hr = hr::snapshot(&tx, b, role).await?;
+    let attendance = hr::attendance(&tx, b, role).await?;
+    let costings = costing::snapshot(&tx, b, role).await?;
     let environment = environment::snapshot(&tx, b, role).await?;
     let books = finance::snapshot(&tx, b, role).await?;
     let fieldwork = mobile::summary(&tx, b, role).await?;
@@ -437,7 +442,7 @@ async fn access(
     let currency = "RON";
     tx.commit().await?;
     Ok(Json(
-        json!({"fieldwork":fieldwork,"operations":admin.then(secure::stats),"crm":crm,"hr":hr,"environment":environment,"currency":currency,"books":books,"transport":transport,"data":data,"steps":STEPS,"name":name,"admin":admin,"users":users,"roles":auth::ROLES,"branches":branches,"active":active,"finance":finance,"canBook":auth::allowed(role,"book",None),"advance":(0..7).map(|s|auth::allowed(role,"advance",Some(s))).collect::<Vec<_>>()}),
+        json!({"costings":costings,"attendance":attendance,"fieldwork":fieldwork,"operations":admin.then(secure::stats),"crm":crm,"hr":hr,"environment":environment,"currency":currency,"books":books,"transport":transport,"data":data,"steps":STEPS,"name":name,"admin":admin,"users":users,"roles":auth::ROLES,"branches":branches,"active":active,"finance":finance,"canBook":auth::allowed(role,"book",None),"advance":(0..7).map(|s|auth::allowed(role,"advance",Some(s))).collect::<Vec<_>>()}),
     ))
 }
 const DEMO_FLEET: [(&str, &str); 12] = [
@@ -620,6 +625,7 @@ async fn main() {
             "text/javascript",
             include_bytes!("../static/iot.js"),
         ),
+        ("/costing.js", "text/javascript", include_bytes!("../static/costing.js")),
         ("/app.css", "text/css", include_bytes!("../static/app.css")),
         (
             "/icons.svg",
