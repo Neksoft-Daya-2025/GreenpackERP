@@ -737,6 +737,7 @@ async fn main() {
         ("/supplies.js", "text/javascript", include_bytes!("../static/supplies.js")),
         ("/production.js", "text/javascript", include_bytes!("../static/production.js")),
         ("/costing.js", "text/javascript", include_bytes!("../static/costing.js")),
+        ("/green-pack-logo.png", "image/png", include_bytes!("../static/green-pack-logo.png")),
         ("/app.css", "text/css", include_bytes!("../static/app.css")),
         (
             "/icons.svg",

@@ -9,7 +9,7 @@
   --green: #107454;
   --line: #e3e9e6;
   --muted: #6c7874;
-  --side: 224px;
+  --side: 248px;
 }
 body {
   margin: 0;
@@ -81,12 +81,20 @@ aside {
   display: flex;
   flex-direction: column;
   padding: 0 16px;
-  overflow: auto;
-  scrollbar-width: none;
+  overflow: hidden;
   z-index: 4;
 }
-aside::-webkit-scrollbar {
-  display: none;
+#side > nav {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: #42665b transparent;
+}
+#side > .brand,
+#side > .account {
+  flex-shrink: 0;
 }
 .baleQr {
   display: flex;
@@ -125,6 +133,9 @@ nav small {
 }
 nav button {
   width: 100%;
+  min-width: 0;
+  white-space: nowrap;
+  text-align: left;
   padding: 13px 15px;
   margin: 4px 0;
   border-radius: 8px;
@@ -701,7 +712,7 @@ dd {
 }
 @media (max-width: 1250px) {
   :root {
-    --side: 196px;
+    --side: 228px;
   }
   .metrics,
   .charts {
@@ -2938,4 +2949,14 @@ textarea {
 @media (max-width: 650px) {
   .command-clock { display: none; }
   .command-head { margin-bottom: 16px; }
+}
+
+.brand .greenpack-logo {
+  display: block;
+  width: min(100%, 196px);
+  height: auto;
+  object-fit: contain;
+}
+.welcome .brand .greenpack-logo {
+  width: min(100%, 240px);
 }
