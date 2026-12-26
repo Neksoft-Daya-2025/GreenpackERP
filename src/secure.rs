@@ -40,7 +40,7 @@ pub fn setup(v: &Value) -> Result<()> {
 pub async fn ready(State(pool): State<Pool>) -> Response {
     let probe = async {
         let db = pool.get().await?;
-        let ok:bool=db.query_one("SELECT EXISTS(SELECT FROM migrations WHERE version=19) AND NOT EXISTS(SELECT FROM pg_roles WHERE rolname=current_user AND (rolsuper OR rolcreatedb OR rolcreaterole))",&[]).await?.get(0);
+        let ok:bool=db.query_one("SELECT EXISTS(SELECT FROM migrations WHERE version=31) AND NOT EXISTS(SELECT FROM pg_roles WHERE rolname=current_user AND (rolsuper OR rolcreatedb OR rolcreaterole))",&[]).await?.get(0);
         Ok::<_, Error>(ok)
     };
     if matches!(
@@ -71,7 +71,7 @@ fn valid(req: &Request, https: bool) -> bool {
     match req.headers().get("origin") {
         Some(h) => h == origin.as_str(),
         None => {
-            !https || req.method() != axum::http::Method::POST || req.uri().path() == "/telemetry"
+            !https || req.method() != axum::http::Method::POST || matches!(req.uri().path(),"/telemetry"|"/access-events")
         }
     }
 }

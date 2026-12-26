@@ -72,6 +72,22 @@ Reconcile business records before a cutover. For an approved replacement use the
 
 For a fresh Intel macOS account, `ops/install` builds the release, verifies downloads and installs the user services and SSL trust. It requires Rust, Xcode command-line tools, Node/npm, Homebrew Bison and OpenSSL 3. It refuses an existing installation. A first-install source socket argument can import a stopped pilot app's database while its PostgreSQL server is still running. Omit it for an empty deployment. Review all changes before executing on another machine.
 
-For upgrades, back up first, build with `cargo build --release --locked --bin greenpack --bin gateway`, stop the app with `ops/agents stop app`, preserve previous binaries, copy the release binaries into `~/.greenpack/bin`, run `~/.greenpack/bin/migrate`, then `ops/agents install app`. Verify readiness and sign-in. Run `tests/secure.sh` for an isolated production-mode test with temporary credentials. It creates a temporary cluster and deletes only that test cluster on exit.
+For upgrades, back up first, build with `cargo build --release --locked --bin greenpack --bin gateway`, stop the app with `ops/agents stop app`, preserve previous binaries, copy the release binaries and `migrations/*.sql` into `~/.greenpack/bin`, update the recovery scripts from `ops/`, run `~/.greenpack/bin/migrate`, then `ops/agents install app`. Verify readiness and sign-in. Run `tests/secure.sh` for an isolated production-mode test with temporary credentials. It creates a temporary cluster and deletes only that test cluster on exit.
 
 To pause all jobs use `ops/agents stop queue monitor restore backup https app database` when backup and restore are idle. Start Greenpack.command reloads missing agents. Removing a service permanently also requires removing its specific user LaunchAgent file. Preserve the database and backup key.
+
+## Daily report email
+
+Email is disabled until GREENPACK_REPORT_EMAIL_FROM and GREENPACK_REPORT_EMAIL_TO are configured in the application environment. The latter accepts up to 20 comma-separated addresses. The host must provide a working /usr/sbin/sendmail. All branch reports are sent to the configured recipients. GREENPACK_REPORT_TIME sets the Bucharest report time in HH:MM format. Verify transport delivery and recipient access before enabling it.
+
+## Badge gateway
+
+HR or an administrator can pair a branch gateway from HR & payroll. The gateway posts JSON to /access-events over TLS with Authorization: Bearer followed by its paired key. Include event_id, staff_no, direction (In or Out) and measured (RFC 3339 with timezone). Events can be up to seven days old and must arrive in attendance order. Repeating an identical event ID is safe. Conflicting or out-of-order events require review. Rotate or disable the key in Badge connection. Configure the gateway to use the approved host and certificate.
+
+## Customer collection notifications
+
+Set GREENPACK_CUSTOMER_EMAIL_ENABLED=1 to enable delivery through the configured local sendmail and GREENPACK_REPORT_EMAIL_FROM. New portal requests queue received, planned and collected notices. Notices are retried every five minutes for up to seven days. Review the queue before enabling, since pending notices can be sent after configuration. A crash after transport acceptance can cause duplicate delivery. Mailbox ingestion still requires a connected and approved mailbox adapter.
+
+## Offline reports
+
+Production shift reports and maintenance inspections can be explicitly queued on a trusted tablet. The browser stores the report and any photo in IndexedDB until it syncs. Queue entries are scoped to the signed-in user and branch. Failed validations remain visible in Offline queue for review or discard. A server receipt prevents duplicate submissions after interrupted responses. Open the application while connected and sign in before a short outage. Browser storage can be cleared by device policies, so use managed devices and confirm successful synchronization.

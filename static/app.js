@@ -29,6 +29,11 @@ const pages = [
   "Costing & pricing",
   "Connections",
   "Order references",
+  "Plant production",
+  "Supplies warehouse",
+  "Dynamics reconciliation",
+  "Operating P&L",
+  "Plant maintenance",
 ];
 const icons = [
   "layout-dashboard",
@@ -51,6 +56,11 @@ const icons = [
   "receipt-text",
   "route",
   "clipboard-list",
+  "factory",
+  "warehouse",
+  "receipt-text",
+  "chart-no-axes-combined",
+  "settings-2",
 ];
 const materials = [
     "Paper & cardboard",
@@ -150,6 +160,7 @@ async function sync(input) {
   events.reverse();
   render();
   openBaleLink();
+  offlineFlush();
 }
 let baleLinkHandled = false;
 function openBaleLink() {
@@ -191,31 +202,49 @@ function route() {
   else render();
   window.scrollTo(0, 0);
 }
+const sidebarGroups = [
+  ["Workspace", [0]],
+  ["Operations", [20, 1, 15, 2, 3, 4, 5, 21, 24, 16]],
+  ["Finance & commercial", [6, 17, 23, 13, 19, 22]],
+  ["People & reporting", [11, 12, 7, 10]],
+  ["Administration", [8, 9, 18, 14]],
+];
+function sidebarAllowed(i) {
+  const role = session.active.role;
+  if (i === 24) return ["Administrator", "Manager", "Maintenance"].includes(role);
+  if (i === 23 || i === 17) return !!session.costings;
+  if (i === 22 || i === 19) return !!session.order_refs;
+  if (i === 21) return ["Administrator", "Manager"].includes(role);
+  if (i === 20) return true;
+  if (i === 16) return iot.allowed();
+  if (i === 15) return !!session.canBook;
+  if (i === 13) return !!session.crm;
+  if (i === 12) return reporting.allowed();
+  if (i === 11) return !!session.hr;
+  if (i === 10) return !!session.environment;
+  if (i === 6) return !!session.finance;
+  return i < 8 || !!session.admin;
+}
 function render() {
   if (!session) return;
-  if (
-    (page === 19 ? !session.order_refs : page === 17 ? !session.costings : page === 16
-      ? !iot.allowed()
-      : page === 15
-        ? !session.canBook
-        : page === 13
-          ? !session.crm
-          : page === 12
-            ? !reporting.allowed()
-            : page === 11
-              ? !session.hr
-              : page === 10
-                ? !session.environment
-                : page >= 8 && !session.admin) ||
-    (page === 6 && !session.finance)
-  )
-    page = 0;
+  if (!sidebarAllowed(page)) page = 0;
   $("side").innerHTML =
     `<div class="brand"><svg viewBox="0 0 36 36" width="34"><path fill="#bcf078" d="M2 3h13a13 13 0 0 1 13 13H15A13 13 0 0 1 2 3Z"/><path fill="#76d69a" d="M34 18H21A13 13 0 0 0 8 31h13a13 13 0 0 0 13-13Z"/><path fill="#eefedb" d="M2 15q12 0 12 5L2 32Z"/></svg>Greenpack</div>
- <nav>${[0, 15, 16, 12, 13, 1, 2, 3, 4, 5, 6, 17, 11, 10, 7, 8, 9, 14, 18, 19].map((i) => ((i === 19 ? !session.order_refs : i === 17 ? !session.costings : i === 16 ? !iot.allowed() : i === 15 ? !session.canBook : i === 13 ? !session.crm : i === 12 ? !reporting.allowed() : i === 11 ? !session.hr : i === 10 ? !session.environment : i >= 8 && !session.admin) || (i === 6 && !session.finance) ? "" : `${["WORKSPACE", "OPERATIONS", "", "", "", "", "MANAGEMENT", "", "ADMINISTRATION"][i] ? `<small>${["Workspace", "Operations", "", "", "", "", "Management", "", "Administration"][i]}</small>` : ""}<button onclick="go(${i})" class="${page === i ? "active" : ""}">${icon(icons[i])}${i === 11 ? "HR & payroll" : pages[i]}${i === 16 ? '<span id="iotCount" hidden></span>' : ""}</button>`)).join("")}</nav>
+ <nav>${sidebarGroups.map(([label, items]) => {
+    const visible = items.filter(sidebarAllowed);
+    if (!visible.length) return "";
+    return `<small>${label}</small>` + visible.map(i =>
+      `<button onclick="go(${i})" class="${page === i ? "active" : ""}">${icon(icons[i])}${i === 11 ? "HR & payroll" : pages[i]}${i === 16 ? '<span id="iotCount" hidden></span>' : ""}</button>`
+    ).join("");
+  }).join("")}</nav>
  <button class="account" onclick="account()"><b>${esc(session.name.slice(0, 2).toUpperCase())}</b><div>${esc(session.name)}<small>${session.active.role}</small></div>${icon("settings-2")}</button>`;
   $("top").innerHTML =
-    `<button class="mobile" aria-label="Menu" onclick="document.body.classList.toggle('open')">${icon("menu")}</button><label class="switch">${icon("factory")}<select aria-label="Branch" onchange="changeBranch(+this.value)">${session.branches.map((b) => `<option value="${b.id}" ${branch === b.id ? "selected" : ""}>${esc(b.name)}${b.demo && !/demo/i.test(b.name) ? " · Demo" : ""}</option>`).join("")}</select></label><span class="sep">/</span>${pages[page]}<div class="grow"></div><button class="search" onclick="searchAll()">${icon("search")}<span>Search loads…</span><kbd>⌘ K</kbd></button><button aria-label="Activity log" onclick="go(7)">${icon("history")}</button>`;
+    `<button class="mobile" aria-label="Menu" onclick="document.body.classList.toggle('open')">${icon("menu")}</button><label class="switch">${icon("factory")}<select aria-label="Branch" onchange="changeBranch(+this.value)">${session.branches.map((b) => `<option value="${b.id}" ${branch === b.id ? "selected" : ""}>${esc(b.name)}${b.demo && !/demo/i.test(b.name) ? " · Demo" : ""}</option>`).join("")}</select></label><span class="sep">/</span>${pages[page]}<div class="grow"></div>${page===0 ? '<span class="command-clock" title="Bucharest time"><i></i><span id="commandClock">—</span></span>' : ""}<button class="search" onclick="searchAll()">${icon("search")}<span>Search loads…</span><kbd>⌘ K</kbd></button><button aria-label="Activity log" onclick="go(7)">${icon("history")}</button>`;
+  if (page === 24) return maintenanceView();
+  if (page === 23) return operatingView();
+  if (page === 22) return reconciliationView();
+  if (page === 21) return suppliesView();
+  if (page === 20) return productionView();
   if (page === 19) return orderRefsView();
   if (page === 18) return connectionsView();
   if (page === 17) return costingView();
@@ -250,6 +279,11 @@ function render() {
     $("main").innerHTML = adminPage();
     return;
   }
+  if (page === 0) {
+    $("main").innerHTML=dashboard();
+    commandStart();
+    return;
+  }
   const title = [
     "Operations overview",
     "Bookings",
@@ -262,8 +296,8 @@ function render() {
   ][page];
   $("main").innerHTML =
     `<div class="heading"><div><h1>${title}</h1><p>${["Monitor waste movement, recovery and fleet activity.", "Schedule pickups and track loads through every stage.", "Register vehicles and check current assignments.", "Record gross and tare readings in kilograms.", "Allocate each net load by material and residue.", "Review on-hand stock and record outbound loads.", "Track collection fees for dispatched loads.", "Review recorded changes across operations."][page]}</p></div><div class="controls">${!page ? `<label class="period">${icon("calendar-days")}<select aria-label="Reporting period" onchange="days=+this.value;render()">${[7, 14, 30].map((n) => `<option value="${n}" ${days === n ? "selected" : ""}>Last ${n} days</option>`).join("")}</select>${icon("chevron-down")}</label>` : ""}${page < 3 && !session.canBook ? "" : page < 3 ? `<button class="primary" onclick="${page === 2 ? "vehicle()" : "book()"}">${icon("plus")}${page === 2 ? "Add vehicle" : "New booking"}</button>` : `<button class="border" onclick="download()">${icon("download")} Export CSV</button>`}</div></div>
- ${page === 0 ? '<div id="attendanceLive"></div>' + dashboard() : page === 7 ? activity() : work()}`;
-  if (page === 0) startAttendance();
+ ${page === 0 ? '<div id="attendanceLive"></div><div id="productionSummary"></div>' + stockLimitPanel() + dashboard() : page === 7 ? activity() : work()}`;
+  if (page === 0) { startAttendance(); productionSummary(); }
 }
 let attendanceTimer;
 function orderRefsView() {
@@ -336,15 +370,21 @@ async function refreshConnections() {
   }
 }
 function paintAttendance(a) {
-  const panel = $("attendanceLive");
-  if (!panel || !a) return;
-  const people = a.people || [];
-  const groups = ["Present", "Late / not arrived", "Absent / no check-in", "Expected", "On leave", "Left", "No shift planned"];
-  const time = (value) => value ? new Date(value).toLocaleTimeString("ro-RO", {timeZone:"Europe/Bucharest", hour:"2-digit", minute:"2-digit"}) : "—";
-  panel.innerHTML = `<section class="list"><div class="heading"><div><h2>Live attendance</h2><p>${esc(a.day)} · Updated ${time(a.checked)} · Bucharest time</p></div></div>
-    <div class="biGrid">${groups.map(s => `<section class="biCard"><p>${esc(s)}</p><strong>${people.filter(p=>p.status===s).length}</strong></section>`).join("")}</div>
-    <div class="scroll"><table><thead><tr><th>Employee</th><th>Department</th><th>Status</th><th>Planned</th><th>Arrived</th><th>Left</th>${a.edit ? "<th>Action</th>" : ""}</tr></thead>
-    <tbody>${people.map(p=>`<tr><td>${esc(p.name)}</td><td>${esc(p.department)}</td><td>${esc(p.status)}</td><td>${time(p.planned)}</td><td>${time(p.arrived)}</td><td>${time(p.departed)}</td>${a.edit ? `<td><button class="border" onclick="clockAttendance(${p.id},'${p.present ? "out" : "in"}')">${p.present ? "Check out" : "Check in"}</button></td>` : ""}</tr>`).join("") || '<tr><td colspan="7">No employees registered for this branch. Add employees in HR.</td></tr>'}</tbody></table></div></section>`;
+  const panel=$("attendanceLive");
+  if(!panel || !a) return;
+  const people=a.people||[], count=s=>people.filter(p=>p.status===s).length;
+  const exceptions=people.filter(p=>["Late / not arrived","Absent / no check-in"].includes(p.status));
+  panel.innerHTML=`<div class="command-card-head"><div><span class="command-label">WORKFORCE</span><h2>Attendance</h2></div>
+    <button class="command-link" onclick="commandRoster()">Roster ${icon("chevron-right")}</button></div>
+    <div class="command-attendance-stats">${[["Present",count("Present")],["Late",count("Late / not arrived")],["Absent",count("Absent / no check-in")]].map(([k,n])=>`<div><strong>${n}</strong><small>${k}</small></div>`).join("")}</div>
+    <p class="command-note">${exceptions.length ? exceptions.length+" staff need attention" : "No late or absent staff recorded"}</p>`;
+  if(commandState) {commandState.attendance=a;commandAlerts();}
+}
+function commandRoster() {
+  const a=commandState?.attendance||session.attendance;
+  if(!a) return;
+  show("Live attendance roster",`<div class="scroll"><table><thead><tr><th>Employee</th><th>Status</th>${a.edit?"<th>Action</th>":""}</tr></thead>
+    <tbody>${(a.people||[]).map(p=>`<tr><td>${esc(p.name)}</td><td>${esc(p.status)}</td>${a.edit ? `<td><button type="button" class="border" onclick="modal.close();clockAttendance(${p.id},'${p.present?"out":"in"}')">${p.present?"Check out":"Check in"}</button></td>` : ""}</tr>`).join("")}</tbody></table></div>`);
 }
 async function clockAttendance(employee, direction) {
   try { await sync({action:"hr_clock", employee, direction}); }
@@ -366,80 +406,151 @@ function startAttendance() {
     }
   }, 10000);
 }
+let commandTimer, commandClockTimer, commandState, commandPlantData;
+function commandDay(value) {
+  if(!value) return "";
+  if(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(value)) return value.slice(0,10);
+  const d=new Date(value);
+  if(Number.isNaN(d.getTime())) return "";
+  const p=Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Bucharest",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(d).map(x=>[x.type,x.value]));
+  return p.year+"-"+p.month+"-"+p.day;
+}
+function commandTime() {
+  const el=$("commandClock");
+  if(el) el.textContent=new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/Bucharest",hour:"2-digit",minute:"2-digit",second:"2-digit"}).format(new Date());
+}
+function commandKg(n) {
+  return (Number(n||0)/1000).toLocaleString("ro-RO",{minimumFractionDigits:1,maximumFractionDigits:1});
+}
 function dashboard() {
-  const series = Array.from({ length: days * 2 }, (_, i) => {
-    const key = ago(days * 2 - 1 - i),
-      a = loads.filter((l) => l.received.startsWith(key)),
-      b = loads.filter((l) => l.time.startsWith(key));
-    return {
-      key,
-      bookings: b.length,
-      inbound: sum(a, net),
-      out: sum(a, recovered),
-      sorted: sum(
-        a.filter((l) => l.stage >= 5),
-        net,
-      ),
-    };
+  return `<div class="command">
+    <div class="command-head"><div><div class="command-eyebrow"><span class="command-dot"></span> SITE OPERATIONS</div>
+      <h1>Plant overview</h1><p>Live operational picture · ${esc(session.active.name)}</p></div>
+      <div class="command-head-actions"><span id="commandConnection" class="command-connection"><i></i> Connecting</span>
+      <label class="period">${icon("calendar-days")}<select aria-label="Chart period" onchange="days=+this.value;commandRender(commandState||session)">
+      ${[7,14,30].map(n=>`<option value="${n}" ${days===n?"selected":""}>Last ${n} days</option>`).join("")}</select>${icon("chevron-down")}</label></div></div>
+    <div id="commandMetrics" class="command-metrics"></div>
+    <div class="command-primary">
+      <section class="command-card command-flow"><div class="command-card-head"><div><span class="command-label">MATERIAL FLOW</span><h2>Throughput overview</h2></div><span class="command-unit">Tonnes</span></div>
+      <div id="commandChart"></div></section>
+      <section class="command-card"><div class="command-card-head"><div><span class="command-label">EQUIPMENT</span><h2>Plant status</h2></div>
+      <button class="command-link" onclick="go(20)">Details ${icon("chevron-right")}</button></div><div id="commandPlants"></div></section>
+    </div>
+    <div class="command-secondary">
+      <section id="attendanceLive" class="command-card"></section>
+      <section class="command-card"><div class="command-card-head"><div><span class="command-label">ATTENTION</span><h2>Operational alerts</h2></div></div><div id="commandAlerts"></div></section>
+      <section class="command-card" id="commandFinance" hidden></section>
+      <section class="command-card command-activity"><div class="command-card-head"><div><span class="command-label">LIVE FEED</span><h2>Recent activity</h2></div>
+      <button class="command-link" onclick="go(7)">Activity log ${icon("chevron-right")}</button></div><div id="commandEvents"></div></section>
+    </div></div>`;
+}
+function commandRender(state) {
+  if(page!==0 || !$("commandMetrics") || !state?.data) return;
+  commandState=state;
+  const today=commandDay(new Date().toISOString()), data=state.data;
+  const records=data.loads||[], received=records.filter(l=>commandDay(l.received)===today);
+  const inbound=sum(received,net), processed=sum(received.filter(l=>l.stage>=5),net);
+  const recoveredKg=sum(received.filter(l=>l.stage>=5),recovered);
+  const stock=sum(data.processing?.units||[],u=>u.remaining||0);
+  const present=(state.attendance?.people||[]).filter(p=>p.status==="Present").length;
+  const metrics=[
+    ["Waste received",commandKg(inbound),"t","scale","Today's weighbridge intake"],
+    ["Processed",commandKg(processed),"t","recycle","Recorded sorted loads"],
+    ["Recovery",processed ? (100*recoveredKg/processed).toFixed(1) : "—",processed?"%":"","leaf","Recovered / sorted input"],
+    ["On-site stock",commandKg(stock),"t","warehouse","Current material balance"],
+    ["Staff present",String(present),"","users","Current check-ins"]
+  ];
+  $("commandMetrics").innerHTML=metrics.map(([label,value,unit,ic,sub])=>`<section class="command-metric"><div class="command-metric-top"><span>${label}</span><i>${icon(ic)}</i></div>
+    <strong>${value}<small>${unit}</small></strong><p>${sub}</p></section>`).join("");
+  const dates=Array.from({length:days},(_,i)=>{
+    const d=new Date(today+"T12:00:00Z");d.setUTCDate(d.getUTCDate()-(days-1-i));
+    const key=d.toISOString().slice(0,10), rows=records.filter(l=>commandDay(l.received)===key);
+    const shipped=(data.processing?.shipments||[]).filter(s=>commandDay(s.shipped)===key);
+    return {key,received:sum(rows,net),processed:sum(rows.filter(l=>l.stage>=5),net),
+      dispatched:sum(shipped,s=>sum(s.items||[],i=>i.kg))};
   });
-  const current = series.slice(days),
-    prev = series.slice(0, days);
-  function value(a, k) {
-    return k === "rate"
-      ? (sum(a, (d) => d.out) * 100) / (sum(a, (d) => d.sorted) || 1)
-      : sum(a, (d) => d[k]);
+  const max=Math.max(1000,...dates.flatMap(d=>[d.received,d.processed,d.dispatched]));
+  const ticks=[1,.75,.5,.25,0].map(n=>`<span>${commandKg(max*n)}</span>`).join("");
+  const bars=dates.map((d,i)=>`<div class="command-bar-group" title="${esc(d.key)} · Received ${commandKg(d.received)} t · Processed ${commandKg(d.processed)} t · Dispatched ${commandKg(d.dispatched)} t">
+    <div class="command-bars"><i style="height:${100*d.received/max}%"></i><i style="height:${100*d.processed/max}%"></i><i style="height:${100*d.dispatched/max}%"></i></div>
+    <small>${i%Math.ceil(days/7)===0 ? esc(d.key.slice(8)) : ""}</small></div>`).join("");
+  $("commandChart").innerHTML=`<div class="command-legend"><span>Received</span><span>Processed</span><span>Dispatched</span></div>
+    <div class="command-plot"><div class="command-axis">${ticks}</div><div class="command-plot-inner"><div class="command-gridlines"><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="command-bar-list">${bars}</div></div></div>`;
+  $("commandEvents").innerHTML=[...(data.events||[])].sort((a,b)=>b.id-a.id).slice(0,5).map(e=>`<div class="command-event"><i></i><div><strong>${esc(e.description)}</strong>
+    <small>${esc(e.actor||"System")} · ${esc(stamp(e.time))}</small></div></div>`).join("")||'<p class="command-empty">No recent activity.</p>';
+  commandAlerts();
+}
+function commandAlerts() {
+  if(!$("commandAlerts") || !commandState) return;
+  const warnings=[];
+  for(const l of commandState.data.processing?.limits||[]) {
+    if(l.on_hand*100>=l.limit_kg*l.warning_percent) warnings.push(["Stock limit",materials[l.material]+" · "+commandKg(l.on_hand)+" / "+commandKg(l.limit_kg)+" t"]);
   }
-  const cards = ["bookings", "inbound", "out", "rate"]
-    .map((k, i) => {
-      const v = value(current, k),
-        old = value(prev, k),
-        delta = old ? ((v - old) * 100) / old : 0;
-      const points = current.map((d) => value([d], k)),
-        min = Math.min(...points),
-        range = Math.max(...points) - min || 1;
-      const line = points
-        .map((v, j) =>
-          [(j * 88) / (days - 1), 29 - (24 * (v - min)) / range].join(","),
-        )
-        .join(" ");
-      return `<section class="metric m${i}"><div><i>${icon(["calendar-days", "scale", "recycle", "leaf"][i])}</i>${["Total bookings", "Waste received", "Material recovered", "Recovery rate"][i]}</div><strong>${i === 0 ? v : i === 3 ? v.toFixed(1) + "%" : tonnes(v) + " <em>t</em>"}</strong>
- <svg class="spark" viewBox="0 0 88 34"><defs><linearGradient id="g${i}" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".24"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs><polygon points="0,34 ${line} 88,34" fill="url(#g${i})"/><polyline points="${line}" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
- <small>${old ? `<b class="${delta < 0 ? "down" : ""}">${icon(delta < 0 ? "arrow-down-right" : "arrow-up-right")}${Math.abs(delta).toFixed(1)}%</b> vs prior ${days} days` : "No prior comparison"}</small></section>`;
-    })
-    .join("");
-  const max = Math.max(
-    20000,
-    Math.ceil(Math.max(...current.map((d) => d.inbound)) / 20000) * 20000,
-  );
-  const w = 100 / days;
-  const bars = current
-    .map(
-      (d, i) =>
-        `<div title="${fmt(d.key)} · Received ${tonnes(d.inbound)} t · Recovered ${tonnes(d.out)} t" class="pair" style="width:${w}%"><i style="height:${(100 * d.inbound) / max}%"></i><i style="height:${(100 * d.out) / max}%"></i><small>${i % Math.ceil(days / 7) ? "" : fmt(d.key)}</small></div>`,
-    )
-    .join("");
-  const sorted = loads.filter(
-      (l) =>
-        l.stage >= 5 &&
-        l.received >= current[0].key &&
-        l.received.slice(0, 10) <= ago(0),
-    ),
-    total = sum(sorted, (l) => net(l) - batch(l.id).loss);
-  let cursor = 0;
-  const ring = materials
-    .map((m, i) => {
-      const share =
-          (sum(sorted, (l) => l.weights[i] - (i === 4 ? batch(l.id).loss : 0)) *
-            100) /
-          (total || 1),
-        start = cursor;
-      cursor += share;
-      return `<circle cx="55" cy="55" r="45" pathLength="100" stroke="${colors[i]}" stroke-dasharray="${Math.max(0, share - 0.55)} 100" stroke-dashoffset="-${start}"/>`;
-    })
-    .join("");
-  return `<div class="metrics">${cards}</div><div class="charts"><section><h2>Waste flow <span class="unit">Tonnes</span></h2><div class="legend"><span>Received</span><span>Recovered</span></div><div class="plot">${[0, 1, 2, 3, 4].map((i) => `<div class="grid" style="bottom:${25 * i}%"><small>${(max * i) / 4000}</small></div>`).join("")}${bars}</div></section>
- <section><h2>Material breakdown</h2><p>By sorted weight</p><div class="mix"><div class="donut"><svg viewBox="0 0 110 110" fill="none" stroke-width="14" transform="rotate(-90)"><circle cx="55" cy="55" r="45" stroke="#eef2ef"/>${ring}</svg><div><strong>${tonnes(total)}</strong><small>Tonnes</small></div></div><div class="key">${materials.map((m, i) => `<div style="--dot:${colors[i]}">${m}<b>${((sum(sorted, (l) => l.weights[i] - (i === 4 ? batch(l.id).loss : 0)) * 100) / (total || 1)).toFixed(1)}%</b></div>`).join("")}</div></div></section></div>
- <section class="list"><h2>Recent bookings<button onclick="go(1)">View all ${icon("arrow-right")}</button></h2>${table(loads.slice(0, 5))}</section>`;
+  for(const p of commandState.attendance?.people||[]) if(["Late / not arrived","Absent / no check-in"].includes(p.status))
+    warnings.push(["Attendance",p.name+" · "+p.status]);
+  for(const p of commandPlantData?.telemetry||[]) if(p.enabled && (!p.fresh || p.status==="Stopped"))
+    warnings.push(["Plant status",p.plant+" · "+(!p.fresh?"No recent reading":p.cause||"Stopped")]);
+  $("commandAlerts").innerHTML=warnings.slice(0,4).map(([label,detail])=>`<div class="command-alert"><i></i><div><strong>${esc(label)}</strong><small>${esc(detail)}</small></div></div>`).join("")||
+    '<p class="command-empty">No recorded alerts at this time.</p>';
+}
+function commandProduction(data) {
+  if(page!==0 || !$("commandPlants")) return;
+  commandPlantData=data;
+  const devices=data.telemetry||[];
+  $("commandPlants").innerHTML=productionPlants.map(p=>{
+    const d=devices.find(x=>x.plant===p), status=!d?"Not connected":!d.enabled?"Disabled":!d.fresh?"Stale":d.status;
+    const tone=status==="Running"?"good":status==="Stopped"?"bad":"muted";
+    return `<div class="command-plant"><span class="command-plant-icon">${icon("factory")}</span><div><strong>${esc(p)}</strong>
+      <small>${esc(d?.cause||"Plant telemetry")}</small></div><span class="command-pill ${tone}"><i></i>${esc(status)}</span></div>`;
+  }).join("");
+  commandAlerts();
+}
+async function commandRefresh() {
+  if(page!==0 || !$("commandMetrics")) return;
+  const scope=branch;
+  try {
+    const r=await fetch("/api?branch="+scope,{cache:"no-store"});
+    if(!r.ok) throw Error();
+    const state=await r.json();
+    if(page!==0 || branch!==scope) return;
+    commandRender(state);paintAttendance(state.attendance);
+    $("commandConnection").innerHTML="<i></i> System online";
+    $("commandConnection").classList.remove("offline");
+    productionSummary();commandFinance();
+  } catch {
+    if(page===0 && $("commandConnection")) {
+      $("commandConnection").innerHTML="<i></i> Connection lost";
+      $("commandConnection").classList.add("offline");
+    }
+  }
+}
+async function commandFinance() {
+  const el=$("commandFinance"), scope=branch;
+  if(!el || !session.costings) return;
+  el.hidden=false;
+  try {
+    const r=await fetch("/api?branch="+scope+"&operating=true",{cache:"no-store"});
+    if(!r.ok) throw Error();
+    const d=await r.json();
+    if(page!==0 || branch!==scope || !$("commandFinance")) return;
+    const today=commandDay(new Date().toISOString()), entries=d.entries.filter(e=>e.day===today);
+    const revenue=sum(entries.filter(e=>e.kind==="Revenue"),e=>e.cents);
+    const expense=sum(entries.filter(e=>e.kind==="Expense"),e=>e.cents)+sum(d.supplies.filter(e=>e.day===today),e=>e.cents);
+    const money=n=>(n/100).toLocaleString("ro-RO",{minimumFractionDigits:2,maximumFractionDigits:2})+" RON";
+    $("commandFinance").innerHTML=`<div class="command-card-head"><div><span class="command-label">FINANCE</span><h2>Today's operating result</h2></div>
+      <button class="command-link" onclick="go(23)">P&L ${icon("chevron-right")}</button></div>
+      ${[["Revenue",money(revenue)],["Expenses",money(expense)],["Recorded result",money(revenue-expense)]].map(([k,v])=>`<div class="command-finance-line"><span>${k}</span><strong>${v}</strong></div>`).join("")}
+      <p class="command-note">Recorded RON entries and supplies</p>`;
+  } catch {if(page===0 && $("commandFinance")) $("commandFinance").innerHTML='<p class="command-empty">Finance data unavailable.</p>';}
+}
+function commandStart() {
+  clearInterval(commandTimer);clearInterval(commandClockTimer);
+  commandState=session;commandPlantData=null;
+  commandRender(session);paintAttendance(session.attendance);commandTime();
+  commandRefresh();
+  commandTimer=setInterval(()=>{if(page!==0 || !$("commandMetrics")) {clearInterval(commandTimer);return;} commandRefresh();},15000);
+  commandClockTimer=setInterval(()=>{if(page!==0 || !$("commandClock")) {clearInterval(commandClockTimer);return;}commandTime();},1000);
 }
 const stages = () =>
   [[], [0, 1, 2, 3, 4, 5, 6, 7], [], [2, 3], [4], [5, 6, 7], [6, 7], []][page];

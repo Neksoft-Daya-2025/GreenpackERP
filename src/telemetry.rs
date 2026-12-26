@@ -67,6 +67,11 @@ pub async fn ingest(
     )?;
     let mut db = pool.get().await?;
     let tx = db.transaction().await?;
+    if v["kind"]=="production" {
+        machine::ingest(&tx,&hash,&v).await?;
+        tx.commit().await?;
+        return Ok(Json(json!({"accepted":true})));
+    }
     if v.get("fill").is_some() {
         iot::sample(&tx, &hash, &v).await?;
         tx.commit().await?;

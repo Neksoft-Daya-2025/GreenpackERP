@@ -77,7 +77,7 @@ function hrHome() {
   ];
   const act = acts[hrTab];
   return `<div class="heading hrheading"><div><h1>HR & payroll</h1><p>${esc(session.active.name)} · Romania · RON</p></div>
- <div class="controls"><input aria-label="Payroll month" type="month" value="${hrMonth}" min="2020-01" max="2035-12" onchange="if(this.value){hrMonth=this.value;render()}">${h.edit && act ? actionButton(icon("plus") + act[0], act[1], "primary") : ""}</div></div>
+ <div class="controls"><button class="border" onclick="badgeConnection()">Badge connection</button><button class="border" onclick="presenceCSV()">Export badge presence</button><input aria-label="Payroll month" type="month" value="${hrMonth}" min="2020-01" max="2035-12" onchange="if(this.value){hrMonth=this.value;render()}">${h.edit && act ? actionButton(icon("plus") + act[0], act[1], "primary") : ""}</div></div>
  <div class="fleetnav envnav">${hrTabs.map((s, i) => actionButton(s, "hrOpen(" + i + ")", hrTab === i ? "on" : "")).join("")}</div>
  ${[2, 3, 4].includes(hrTab) ? `<div class="hrfilter"><select aria-label="Filter employees" onchange="hrPerson=+this.value;render()">${opt(0, "All employees") + h.people.map((p) => opt(p.id, p.name + " · " + p.staff_no, p.id === hrPerson)).join("")}</select><span>${hrRun() ? eStatus(hrRun().status + " · locked", true) : "Europe/Bucharest"}</span></div>` : ""}
  ${[hrOverview, staffList, () => hrTimes(false), () => hrTimes(true), leaveList, payList, labourPage, hrHistory][hrTab]()}`;
@@ -930,4 +930,31 @@ function payCSV(id, d112 = false) {
     });
   }
   saveCSV([head, ...rows], (d112 ? "D112-review-" : "Payroll-") + hrMonth);
+}
+
+async function presenceCSV() {
+  const month=hrMonth, scope=branch;
+  const end=new Date(Date.UTC(+month.slice(0,4),+month.slice(5,7),0)).toISOString().slice(0,10);
+  try {
+    const r=await fetch("/api?branch="+scope+"&presence=true&start="+month+"-01&end="+end,{cache:"no-store"});
+    if(!r.ok) throw Error();
+    const rows=await r.json();
+    const safe=x=>typeof x==="string" && /^[=+@-]/.test(x) ? "'"+x : x;
+    saveCSV([["Staff number","Employee","Arrival (Bucharest)","Departure (Bucharest)","Minutes","Status"],
+      ...rows.map(a=>[safe(a.staff_no),safe(a.name),a.arrived,a.departed||"",a.minutes??"",a.departed ? "Closed" : "Open"])],"Presence-"+month);
+  } catch {notice("Presence export unavailable");}
+}
+
+async function badgeConnection() {
+  try {
+    const r=await fetch("/api?branch="+branch+"&badge_status=true",{cache:"no-store"});
+    if(!r.ok) throw Error();
+    const d=await r.json();
+    const key=Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,"0")).join("");
+    show("Badge connection",`<p>Connection: ${d.enabled ? "Enabled" : "Disabled"} · Last event: ${esc(d.last_event||"None")}</p>
+      <p>Copy the key to the access-control gateway before pairing. Pairing rotates the key.</p>
+      <label>Gateway key<input readonly value="${key}"></label>
+      <label>Action<select name="mode">${opt("pair","Pair / rotate")}${opt("disable","Disable")}</select></label>`,
+      "Save connection",v=>({action:v.mode==="disable" ? "badge_disable" : "badge_pair",key}));
+  } catch {notice("Badge connection status unavailable");}
 }

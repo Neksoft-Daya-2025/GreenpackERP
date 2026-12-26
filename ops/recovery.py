@@ -199,10 +199,34 @@ def stage(source,item,db):
         sql(db,(HOME/'bin/018.sql').read_text())
     if sql(db,'SELECT max(version) FROM migrations')=='18':
         sql(db,(HOME/'bin/019.sql').read_text())
+    if sql(db,'SELECT max(version) FROM migrations')=='19':
+        sql(db,(HOME/'bin/020.sql').read_text())
+    if sql(db,'SELECT max(version) FROM migrations')=='20':
+        sql(db,(HOME/'bin/021.sql').read_text())
+    if sql(db,'SELECT max(version) FROM migrations')=='21':
+        sql(db,(HOME/'bin/022.sql').read_text())
+    if sql(db,'SELECT max(version) FROM migrations')=='22':
+        sql(db,(HOME/'bin/023.sql').read_text())
+    if sql(db,'SELECT max(version) FROM migrations')=='23':
+        sql(db,(HOME/'bin/024.sql').read_text())
+    if sql(db,'SELECT max(version) FROM migrations')=='24':
+        sql(db,(HOME/'bin/025.sql').read_text())
+    if sql(db,'SELECT max(version) FROM migrations')=='25':
+        sql(db,(HOME/'bin/026.sql').read_text())
+    if sql(db,'SELECT max(version) FROM migrations')=='26':
+        sql(db,(HOME/'bin/027.sql').read_text())
+    if sql(db,'SELECT max(version) FROM migrations')=='27':
+        sql(db,(HOME/'bin/028.sql').read_text())
+    if sql(db,'SELECT max(version) FROM migrations')=='28':
+        sql(db,(HOME/'bin/029.sql').read_text())
+    if sql(db,'SELECT max(version) FROM migrations')=='29':
+        sql(db,(HOME/'bin/030.sql').read_text())
+    if sql(db,'SELECT max(version) FROM migrations')=='30':
+        sql(db,(HOME/'bin/031.sql').read_text())
     sql(db,"DELETE FROM scale_arms")
     sql(db,"UPDATE field_devices SET digest=NULL,expires=now() WHERE digest IS NOT NULL; UPDATE field_jobs SET cancelled=true WHERE completed IS NULL")
     result=json.loads(sql(db,CHECKS))
-    if not result['valid'] or result['schema']!=19 or (result['users'] and not result['admins']):
+    if not result['valid'] or result['schema']!=31 or (result['users'] and not result['admins']):
         raise RuntimeError('Failed recovery invariants')
     sql(db,'GRANT USAGE ON SCHEMA public TO gp_runtime; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO gp_runtime; GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO gp_runtime; REVOKE UPDATE,INSERT,DELETE ON migrations FROM gp_runtime;')
     sql('postgres','REVOKE ALL ON DATABASE '+db+' FROM PUBLIC; GRANT CONNECT ON DATABASE '+db+' TO gp_runtime;',True)
@@ -233,7 +257,7 @@ def app(start):
 def ready():
     for _ in range(30):
         try:
-            if sql(LIVE,'SELECT max(version) FROM migrations')!='19':return False
+            if sql(LIVE,'SELECT max(version) FROM migrations')!='31':return False
             if not PRODUCTION or output('curl','--noproxy','*','-fsS','--max-time','3','--unix-socket',HOME/'run/api.sock','http://localhost:8443/readyz')=='{"status":"ready"}':
                 return True
         except subprocess.SubprocessError:pass

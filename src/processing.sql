@@ -1,4 +1,7 @@
 jsonb_build_object(
+ 'limits',coalesce((SELECT jsonb_agg(to_jsonb(l)||jsonb_build_object('on_hand',coalesce(
+   (SELECT sum(remaining) FROM stock s WHERE s.branch=l.branch AND s.material=l.material),0)) ORDER BY material)
+   FROM stock_limits l WHERE l.branch=$1),'[]'),
  'batches',coalesce((SELECT jsonb_agg(to_jsonb(p)||jsonb_build_object('operator',u.name) ORDER BY p.load_id DESC)
  FROM batches p LEFT JOIN users u ON p.operator_id=u.id WHERE p.branch=$1),'[]'),
  'units',coalesce((SELECT jsonb_agg(to_jsonb(s)||jsonb_build_object('operator',u.name) ORDER BY s.id DESC)

@@ -26,7 +26,7 @@ pub async fn connect() -> Pool {
             pool.get()
                 .await
                 .expect("Database unavailable")
-                .query_one("SELECT version FROM migrations WHERE version=19", &[])
+            .query_one("SELECT version FROM migrations WHERE version=31", &[])
                 .await
                 .expect("Run database migrations");
         }
@@ -269,6 +269,42 @@ async fn migrate(pool: &Pool) -> Result<()> {
     }
     if tx.query_opt("SELECT FROM migrations WHERE version=19", &[]).await?.is_none() {
         tx.batch_execute(include_str!("../migrations/019.sql")).await?;
+    }
+    if tx.query_opt("SELECT FROM migrations WHERE version=20", &[]).await?.is_none() {
+        tx.batch_execute(include_str!("../migrations/020.sql")).await?;
+    }
+    if tx.query_opt("SELECT FROM migrations WHERE version=21", &[]).await?.is_none() {
+        tx.batch_execute(include_str!("../migrations/021.sql")).await?;
+    }
+    if tx.query_opt("SELECT FROM migrations WHERE version=22", &[]).await?.is_none() {
+        tx.batch_execute(include_str!("../migrations/022.sql")).await?;
+    }
+    if tx.query_opt("SELECT FROM migrations WHERE version=23", &[]).await?.is_none() {
+        tx.batch_execute(include_str!("../migrations/023.sql")).await?;
+    }
+    if tx.query_opt("SELECT FROM migrations WHERE version=24", &[]).await?.is_none() {
+        tx.batch_execute(include_str!("../migrations/024.sql")).await?;
+    }
+    if tx.query_opt("SELECT FROM migrations WHERE version=25", &[]).await?.is_none() {
+        tx.batch_execute(include_str!("../migrations/025.sql")).await?;
+    }
+    if tx.query_opt("SELECT FROM migrations WHERE version=26", &[]).await?.is_none() {
+        tx.batch_execute(include_str!("../migrations/026.sql")).await?;
+    }
+    if tx.query_opt("SELECT FROM migrations WHERE version=27", &[]).await?.is_none() {
+        tx.batch_execute(include_str!("../migrations/027.sql")).await?;
+    }
+    if tx.query_opt("SELECT FROM migrations WHERE version=28", &[]).await?.is_none() {
+        tx.batch_execute(include_str!("../migrations/028.sql")).await?;
+    }
+    if tx.query_opt("SELECT FROM migrations WHERE version=29", &[]).await?.is_none() {
+        tx.batch_execute(include_str!("../migrations/029.sql")).await?;
+    }
+    if tx.query_opt("SELECT FROM migrations WHERE version=30", &[]).await?.is_none() {
+        tx.batch_execute(include_str!("../migrations/030.sql")).await?;
+    }
+    if tx.query_opt("SELECT FROM migrations WHERE version=31", &[]).await?.is_none() {
+        tx.batch_execute(include_str!("../migrations/031.sql")).await?;
     }
     tx.commit().await?;
     Ok(())

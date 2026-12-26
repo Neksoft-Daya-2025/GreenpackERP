@@ -9,6 +9,17 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 mod costing;
+mod daily;
+mod notifications;
+mod production;
+mod supplies;
+mod reconciliation;
+mod operating;
+mod machine;
+mod stock_limits;
+mod presence;
+mod maintenance;
+mod badges;
 mod order_refs;
 #[derive(Default, Serialize, Deserialize)]
 struct Ledger {
@@ -277,6 +288,15 @@ struct Scope {
     iot: Option<bool>,
     automation: Option<bool>,
     tracking: Option<bool>,
+    production: Option<bool>,
+    supplies: Option<bool>,
+    presence: Option<bool>,
+    maintenance: Option<bool>,
+    badge_status: Option<bool>,
+    photo: Option<i32>,
+    reconciliation: Option<bool>,
+    operating: Option<bool>,
+    daily: Option<bool>,
     reports: Option<bool>,
     source: Option<String>,
     offset: Option<i64>,
@@ -309,6 +329,46 @@ async fn access(
         .ok_or(denied())?;
     let b = number(&active["id"])?;
     let role = active["role"].as_str().ok_or(denied())?;
+    if scope.badge_status == Some(true) && input.is_none() {
+        let out=badges::status(&tx,b,role).await?;
+        tx.commit().await?;
+        return Ok(Json(out));
+    }
+    if scope.maintenance == Some(true) && input.is_none() {
+        let out=maintenance::read(&tx,b,role,scope.photo).await?;
+        tx.commit().await?;
+        return Ok(Json(out));
+    }
+    if scope.presence == Some(true) && input.is_none() {
+        let out=presence::read(&tx,b,role,scope.start.as_deref(),scope.end.as_deref()).await?;
+        tx.commit().await?;
+        return Ok(Json(out));
+    }
+    if scope.operating == Some(true) && input.is_none() {
+        let out=operating::read(&tx,b,role).await?;
+        tx.commit().await?;
+        return Ok(Json(out));
+    }
+    if scope.reconciliation == Some(true) && input.is_none() {
+        let out=reconciliation::read(&tx,b,role).await?;
+        tx.commit().await?;
+        return Ok(Json(out));
+    }
+    if scope.supplies == Some(true) && input.is_none() {
+        let out=supplies::read(&tx,b,role).await?;
+        tx.commit().await?;
+        return Ok(Json(out));
+    }
+    if scope.daily == Some(true) && input.is_none() {
+        let out=daily::read(&tx,b,role).await?;
+        tx.commit().await?;
+        return Ok(Json(out));
+    }
+    if scope.production == Some(true) && input.is_none() {
+        let out=production::read(&tx,b,role,scope.start.as_deref(),scope.end.as_deref()).await?;
+        tx.commit().await?;
+        return Ok(Json(out));
+    }
     if scope.alarms == Some(true) && input.is_none() {
         if !fleet::permitted(role, "route") {
             return Err(denied());
@@ -341,6 +401,17 @@ async fn access(
             return Err(bad("Select a branch"));
         }
         let action = field(&v, "action")?;
+        let offline_id=if let Some(token)=v["offline_id"].as_str() {
+            if v["offline_user"].as_i64()!=Some(uid as i64) ||
+               !matches!(action.as_str(),"production_save"|"maintenance_complete") ||
+               token.len()!=32 || !token.bytes().all(|c|c.is_ascii_hexdigit()) { return Err(bad("Invalid offline receipt")); }
+            tx.query_one("SELECT pg_advisory_xact_lock(725,$1)",&[&b]).await?;
+            if let Some(row)=tx.query_opt("SELECT actor,action FROM offline_receipts WHERE branch=$1 AND token=$2",&[&b,&token]).await? {
+                if row.get::<_,i32>(0)!=uid || row.get::<_,String>(1)!=action { return Err(denied()); }
+                return Ok(Json(json!({"accepted":true})));
+            }
+            Some(token.to_owned())
+        } else { None };
         if action.starts_with("field_") {
             let result = mobile::staff(&tx, b, uid, role, &v).await?;
             tx.commit().await?;
@@ -373,7 +444,23 @@ async fn access(
             tx.query_one("SELECT pg_advisory_xact_lock(708,$1)", &[&b])
                 .await?;
         }
-        if action == "order_ref" {
+        if matches!(action.as_str(),"badge_pair"|"badge_disable") {
+            badges::configure(&tx,b,uid,role,&v).await?;
+        } else if action.starts_with("maintenance_") {
+            maintenance::apply(&tx,b,uid,role,&v).await?;
+        } else if action == "stock_limit" {
+            stock_limits::apply(&tx,b,uid,role,&v).await?;
+        } else if matches!(action.as_str(),"machine_pair"|"machine_revoke") {
+            machine::pair(&tx,b,uid,role,&v).await?;
+        } else if action == "operating_entry" {
+            operating::apply(&tx,b,uid,role,&v).await?;
+        } else if action == "dynamics_import" {
+            reconciliation::apply(&tx,b,uid,role,&v).await?;
+        } else if matches!(action.as_str(), "supply_item" | "supply_move") {
+            supplies::apply(&tx,b,uid,role,&v).await?;
+        } else if matches!(action.as_str(), "production_save" | "production_target") {
+            production::apply(&tx,b,uid,role,&v).await?;
+        } else if action == "order_ref" {
             order_refs::apply(&tx, b, uid, role, &v).await?;
         } else if matches!(action.as_str(), "costing_save" | "costing_rate") {
             costing::apply(&tx, b, uid, role, &v).await?;
@@ -423,6 +510,9 @@ async fn access(
         } else {
             return Err(denied());
         }
+        if let Some(token)=offline_id {
+            tx.execute("INSERT INTO offline_receipts(branch,token,actor,action) VALUES($1,$2,$3,$4)",&[&b,&token,&uid,&action]).await?;
+        }
     }
     let users: Value = if admin {
         tx.query_one("SELECT coalesce(jsonb_agg(r ORDER BY id),'[]') FROM (SELECT u.id,u.name,u.email,u.enabled, (SELECT jsonb_object_agg(branch,role) FROM memberships WHERE uid=u.id) AS assignments FROM users u WHERE NOT u.admin) r",&[]).await?.get(0)
@@ -449,7 +539,7 @@ async fn access(
     let currency = "RON";
     tx.commit().await?;
     Ok(Json(
-        json!({"order_refs":order_refs,"connections":connections,"costings":costings,"attendance":attendance,"fieldwork":fieldwork,"operations":admin.then(secure::stats),"crm":crm,"hr":hr,"environment":environment,"currency":currency,"books":books,"transport":transport,"data":data,"steps":STEPS,"name":name,"admin":admin,"users":users,"roles":auth::ROLES,"branches":branches,"active":active,"finance":finance,"canBook":auth::allowed(role,"book",None),"advance":(0..7).map(|s|auth::allowed(role,"advance",Some(s))).collect::<Vec<_>>()}),
+        json!({"order_refs":order_refs,"connections":connections,"costings":costings,"attendance":attendance,"fieldwork":fieldwork,"operations":admin.then(secure::stats),"crm":crm,"hr":hr,"environment":environment,"currency":currency,"books":books,"transport":transport,"data":data,"steps":STEPS,"name":name,"user_id":uid,"admin":admin,"users":users,"roles":auth::ROLES,"branches":branches,"active":active,"finance":finance,"canBook":auth::allowed(role,"book",None),"advance":(0..7).map(|s|auth::allowed(role,"advance",Some(s))).collect::<Vec<_>>()}),
     ))
 }
 const DEMO_FLEET: [(&str, &str); 12] = [
@@ -475,6 +565,7 @@ fn address() -> String {
 #[tokio::main]
 async fn main() {
     let pool = store::connect().await;
+    daily::start(pool.clone());
     if secure::enabled() && std::env::args().any(|s| s == "--migrate") {
         return;
     }
@@ -492,6 +583,7 @@ async fn main() {
                 },
             ),
         )
+        .route("/access-events", post(badges::endpoint))
         .route("/telemetry", post(telemetry::ingest))
         .route(
             "/api",
@@ -505,6 +597,7 @@ async fn main() {
                  Json(v): Json<Value>| access(p, h, s, Some(v)),
             ),
         )
+        .layer(axum::extract::DefaultBodyLimit::max(3_000_000))
         .with_state(pool);
     for (path, mime, bytes) in [
         (
@@ -637,6 +730,12 @@ async fn main() {
             "text/javascript",
             include_bytes!("../static/iot.js"),
         ),
+        ("/offline.js", "text/javascript", include_bytes!("../static/offline.js")),
+        ("/maintenance.js", "text/javascript", include_bytes!("../static/maintenance.js")),
+        ("/operating.js", "text/javascript", include_bytes!("../static/operating.js")),
+        ("/reconciliation.js", "text/javascript", include_bytes!("../static/reconciliation.js")),
+        ("/supplies.js", "text/javascript", include_bytes!("../static/supplies.js")),
+        ("/production.js", "text/javascript", include_bytes!("../static/production.js")),
         ("/costing.js", "text/javascript", include_bytes!("../static/costing.js")),
         ("/app.css", "text/css", include_bytes!("../static/app.css")),
         (

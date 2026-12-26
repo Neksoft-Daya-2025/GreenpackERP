@@ -849,3 +849,20 @@ function recovery(exportReport = false) {
  )}
  <p>${list.length} sorted loads by weighbridge intake date. Recovery excludes residue and process loss. On-hand weights include held stock. Dispatched weights include all shipments from the selected loads.</p>`;
 }
+
+function stockLimitPanel(settings=false) {
+  const limits=inventory().limits||[];
+  const warnings=limits.filter(l=>l.on_hand*100>=l.limit_kg*l.warning_percent);
+  const manage=settings && ["Administrator","Manager"].includes(session.active.role);
+  if(!warnings.length && !manage) return "";
+  return `<section class="list"><div class="heading"><h2>Stock capacity alerts</h2>
+    ${manage ? '<button class="border" onclick="stockLimitForm()">Set limit</button>' : ""}</div>
+    ${(settings ? limits : warnings).map(l=>`<p><strong>${esc(materials[l.material])}</strong> · ${kg(l.on_hand)} / ${kg(l.limit_kg)}
+      · ${l.on_hand>=l.limit_kg ? "Limit exceeded" : l.on_hand*100>=l.limit_kg*l.warning_percent ? "Approaching limit" : "Within limit"}</p>`).join("") || "<p>No limits configured.</p>"}</section>`;
+}
+function stockLimitForm() {
+  show("Material stock limit",`<label>Material<select name="material">${materials.map((m,i)=>opt(i,m)).join("")}</select></label>
+    <label>Maximum kg<input name="limit" type="number" min="1" max="2147483647" required></label>
+    <label>Warning at %<input name="warning" type="number" min="1" max="100" value="80" required></label>`,
+    "Save limit",v=>({action:"stock_limit",material:+v.material,limit_kg:v.limit,warning_percent:v.warning}));
+}

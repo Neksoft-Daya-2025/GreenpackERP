@@ -137,7 +137,7 @@ pub async fn login(
     )
         .into_response())
 }
-pub const ROLES: [&str; 9] = [
+pub const ROLES: [&str; 10] = [
     "Compliance",
     "Manager",
     "Dispatcher",
@@ -147,6 +147,7 @@ pub const ROLES: [&str; 9] = [
     "Viewer",
     "HR",
     "Payroll",
+    "Maintenance",
 ];
 pub fn allowed(role: &str, action: &str, stage: Option<u64>) -> bool {
     match role {
